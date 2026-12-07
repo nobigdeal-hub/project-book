@@ -2,8 +2,8 @@
   --ink: #3b3530;
   --ink-soft: #6b6158;
   --ink-faint: #a89d92;
-  --paper: rgba(255, 252, 246, 0.92);
-  --paper-solid: #fffcf6;
+  --paper: rgba(253, 252, 250, 0.92);
+  --paper-solid: #fdfcfa;
   --line: rgba(120, 100, 80, 0.16);
   --accent: #c06c63;      /* dusty rose */
   --accent-soft: #f3dcd6;
@@ -24,7 +24,7 @@ html, body { margin: 0; height: 100%; }
 body {
   font-family: var(--serif);
   color: var(--ink);
-  background: #faf6ee;
+  background: #f6f5f3;
   font-size: 16px;
   line-height: 1.6;
   word-break: keep-all;
@@ -35,7 +35,7 @@ button { cursor: pointer; }
 /* ---------- background ---------- */
 .bg {
   position: fixed; inset: 0;
-  background: #faf6ee center / cover no-repeat;
+  background: #f6f5f3 center / cover no-repeat;
   transition: background-image .5s ease;
   z-index: 0;
 }
@@ -149,7 +149,7 @@ button { cursor: pointer; }
 .actions { display: flex; gap: 10px; margin: 16px 0 4px; }
 .btn {
   flex: 1; border: none; border-radius: 14px; padding: 13px 14px;
-  background: var(--ink); color: #fffcf6; font-size: 15px;
+  background: var(--ink); color: #fdfcfa; font-size: 15px;
   box-shadow: var(--shadow);
 }
 .btn.light { background: var(--paper-solid); color: var(--ink); border: 1px solid var(--line); }
@@ -196,7 +196,7 @@ textarea.input.handwrite { font-family: var(--hand); font-size: 24px; line-heigh
   border: 1px solid var(--line); background: rgba(255,255,255,.7);
   border-radius: 99px; padding: 7px 14px; font-size: 14px;
 }
-.seg button.on { background: var(--ink); color: #fffcf6; border-color: var(--ink); }
+.seg button.on { background: var(--ink); color: #fdfcfa; border-color: var(--ink); }
 .star-input { display: flex; gap: 4px; }
 .star-input button { border: none; background: none; font-size: 32px; color: #e5d3cc; padding: 0 2px; line-height: 1; }
 .star-input button.on { color: var(--accent); }
@@ -231,7 +231,7 @@ textarea.input.handwrite { font-family: var(--hand); font-size: 24px; line-heigh
 .toast {
   position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 100px);
   transform: translate(-50%, 20px); opacity: 0; pointer-events: none;
-  background: rgba(59, 53, 48, .92); color: #fffcf6; font-size: 14px;
+  background: rgba(59, 53, 48, .92); color: #fdfcfa; font-size: 14px;
   padding: 10px 18px; border-radius: 99px; transition: all .25s ease; z-index: 10;
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }

@@ -6,8 +6,8 @@
 // ---------------------------------------------------------------- storage
 const STORE_KEY = 'projectbook.v1';
 const BG_PRESETS = [
-  { id: 'paper', name: '종이' }, { id: 'spring', name: '봄' }, { id: 'forest', name: '숲' }, { id: 'sea', name: '바다' },
-  { id: 'sunset', name: '노을' }, { id: 'lavender', name: '라벤더' }, { id: 'autumn', name: '가을' },
+  { id: 'paper', name: '무지' }, { id: 'spring', name: '안개' }, { id: 'forest', name: '먹' }, { id: 'sea', name: '비' },
+  { id: 'sunset', name: '연필' }, { id: 'lavender', name: '구름' }, { id: 'autumn', name: '재' },
 ];
 const SCREENS = [
   { id: 'home', name: '홈' }, { id: 'book', name: '책 상세' },

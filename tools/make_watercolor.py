@@ -9,7 +9,7 @@ from PIL import Image, ImageFilter
 
 W, H = 900, 1950
 OUT = os.path.join(os.path.dirname(__file__), "..", "www", "bg")
-PAPER = (250, 246, 238)
+PAPER = (246, 245, 243)
 
 
 def smooth_noise(rng, w, h, scale, octaves=4):
@@ -78,14 +78,14 @@ PRESETS = {
 }
 
 
-MUTE = 0.75 # 0 = 원래 색, 1 = 완전한 회색. 색을 차분하게 죽이는 정도
+MUTE = 1.0  # 0 = 원래 색, 1 = 완전한 회색. 지금은 회색 톤만 사용
 
 
 def mute(color, amount=MUTE):
     """색을 같은 밝기의 따뜻한 회색 쪽으로 섞어 채도를 낮춘다."""
     r, g, b = color
     lum = 0.3 * r + 0.59 * g + 0.11 * b
-    warm_gray = (lum + 4, lum, lum - 6)
+    warm_gray = (lum + 1, lum, lum - 1)
     return tuple(round(c * (1 - amount) + w * amount) for c, w in zip(color, warm_gray))
 
 
