@@ -78,13 +78,24 @@ PRESETS = {
 }
 
 
+MUTE = 0.5  # 0 = 원래 색, 1 = 완전한 회색. 색을 차분하게 죽이는 정도
+
+
+def mute(color, amount=MUTE):
+    """색을 같은 밝기의 따뜻한 회색 쪽으로 섞어 채도를 낮춘다."""
+    r, g, b = color
+    lum = 0.3 * r + 0.59 * g + 0.11 * b
+    warm_gray = (lum + 4, lum, lum - 6)
+    return tuple(round(c * (1 - amount) + w * amount) for c, w in zip(color, warm_gray))
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     for name, (seed, washes) in PRESETS.items():
         rng = np.random.default_rng(seed)
         canvas = np.ones((H, W, 3), np.float32) * np.array(PAPER, np.float32)
         for color, fx, fy, r, s in washes:
-            canvas = wash(rng, canvas, color, fx * W, fy * H, r, s)
+            canvas = wash(rng, canvas, mute(color), fx * W, fy * H, r, s * 0.9)
         canvas = paper_texture(rng, canvas)
         img = Image.fromarray(canvas.clip(0, 255).astype(np.uint8))
         path = os.path.join(OUT, f"{name}.jpg")
