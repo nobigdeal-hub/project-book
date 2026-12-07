@@ -6,7 +6,7 @@
 // ---------------------------------------------------------------- storage
 const STORE_KEY = 'projectbook.v1';
 const BG_PRESETS = [
-  { id: 'spring', name: '봄' }, { id: 'forest', name: '숲' }, { id: 'sea', name: '바다' },
+  { id: 'paper', name: '종이' }, { id: 'spring', name: '봄' }, { id: 'forest', name: '숲' }, { id: 'sea', name: '바다' },
   { id: 'sunset', name: '노을' }, { id: 'lavender', name: '라벤더' }, { id: 'autumn', name: '가을' },
 ];
 const SCREENS = [
@@ -525,7 +525,7 @@ function viewSettings(_, app) {
         <div style="font-size:14px;margin-bottom:12px">지금 보이는 책들은 맛보기용 예시예요. 직접 쓰기 시작할 때 지워 주세요.</div>
         <button class="btn danger" id="wipe" style="width:100%">모든 기록 지우기</button>
       </div>
-      <div class="hint" style="text-align:center">Project Book · 시안 v0.1</div>`;
+      <div class="hint" style="text-align:center">Project Book · 시안 v0.2</div>`;
 
     $('#tabs').onclick = (e) => {
       const v = e.target.closest('button')?.dataset.v;
