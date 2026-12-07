@@ -1,0 +1,625 @@
+/* Project Book — 독서 기록 앱
+ * 모든 기록은 이 기기(localStorage)에만 저장됩니다.
+ */
+'use strict';
+
+// ---------------------------------------------------------------- storage
+const STORE_KEY = 'projectbook.v1';
+const BG_PRESETS = [
+  { id: 'spring', name: '봄' }, { id: 'forest', name: '숲' }, { id: 'sea', name: '바다' },
+  { id: 'sunset', name: '노을' }, { id: 'lavender', name: '라벤더' }, { id: 'autumn', name: '가을' },
+];
+const SCREENS = [
+  { id: 'home', name: '홈' }, { id: 'book', name: '책 상세' },
+  { id: 'memo', name: '생각 쓰기' }, { id: 'review', name: '독후감' }, { id: 'form', name: '책 등록' },
+];
+const DEFAULT_BG = { home: 'spring', book: 'lavender', memo: 'forest', review: 'sunset', form: 'sea' };
+const COVER_TINTS = ['#e9c4c0', '#c9dbc4', '#c3d4e4', '#ecd2b0', '#d8cbe6', '#e4d7b8', '#bfd9d6'];
+
+let state; // 시작할 때 load()로 채움
+
+function load() {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (raw) {
+      const s = JSON.parse(raw);
+      s.backgrounds = Object.assign({}, DEFAULT_BG, s.backgrounds);
+      s.customBgs = s.customBgs || {};
+      return s;
+    }
+  } catch (e) { console.error(e); }
+  return sampleData();
+}
+function save() {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(state));
+  } catch (e) {
+    console.error(e);
+    toast('저장하지 못했어요. 큰 사진을 줄여 보세요.');
+  }
+}
+function hasSaved() {
+  try { return !!localStorage.getItem(STORE_KEY); } catch (e) { return false; }
+}
+
+// ---------------------------------------------------------------- helpers
+const $ = (sel, root = document) => root.querySelector(sel);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function today() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function daysAgo(n) {
+  const d = new Date(); d.setDate(d.getDate() - n);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function daysBetween(a, b = today()) {
+  if (!a) return 0;
+  return Math.round((new Date(b + 'T00:00') - new Date(a + 'T00:00')) / 86400000);
+}
+function fmtDate(s) {
+  if (!s) return '—';
+  const [y, m, d] = s.split('-');
+  return `${y}. ${+m}. ${+d}.`;
+}
+function fmtShort(s) {
+  if (!s) return '—';
+  const [y, m, d] = s.split('-');
+  return `${y.slice(2)}.${m}.${d}`;
+}
+function relDays(s) {
+  const n = daysBetween(s);
+  if (n <= 0) return '오늘';
+  if (n === 1) return '어제';
+  if (n < 30) return `${n}일 전`;
+  if (n < 365) return `${Math.floor(n / 30)}달 전`;
+  return `${Math.floor(n / 365)}년 전`;
+}
+function stars(n) { return '★'.repeat(n || 0) + '☆'.repeat(5 - (n || 0)); }
+
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.remove('show'), 2000);
+}
+
+// 확인 창 (휴대폰 기본 창 대신 앱 안에서 띄움)
+function ask(message, okLabel = '지우기') {
+  return new Promise((resolve) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'dialog-wrap';
+    wrap.innerHTML = `<div class="dialog" role="alertdialog" aria-modal="true">
+      <p>${esc(message)}</p>
+      <div class="actions"><button class="btn light" data-v="0">그만두기</button>
+      <button class="btn rose" data-v="1">${esc(okLabel)}</button></div></div>`;
+    wrap.onclick = (e) => {
+      const v = e.target.closest('button')?.dataset.v;
+      if (v === undefined && e.target !== wrap) return;
+      wrap.remove(); resolve(v === '1');
+    };
+    document.body.appendChild(wrap);
+  });
+}
+
+function bookById(id) { return state.books.find((b) => b.id === id); }
+function lastActivity(b) {
+  const dates = [b.startDate, b.createdAt, ...b.memos.map((m) => m.date)].filter(Boolean).sort();
+  return dates[dates.length - 1];
+}
+function latestMemo(b) {
+  return [...b.memos].sort((x, y) => (y.date + y.id).localeCompare(x.date + x.id))[0];
+}
+
+function coverHTML(b, cls = '') {
+  if (b.cover) return `<div class="cover ${cls}" style="background-image:url('${b.cover}')"></div>`;
+  const tint = b.tint || COVER_TINTS[0];
+  return `<div class="cover generated ${cls}" style="background:${tint}"><span>${esc(b.title)}</span></div>`;
+}
+
+const ICONS = {
+  gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
+  back: '<svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>',
+  edit: '<svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
+};
+
+// ---------------------------------------------------------------- background
+function setBackground(screen) {
+  const val = state.backgrounds[screen] || DEFAULT_BG[screen];
+  const url = state.customBgs[val] || `bg/${val}.jpg`;
+  $('#bg').style.backgroundImage = `url('${url}')`;
+}
+
+// ---------------------------------------------------------------- router
+const routes = [
+  // 화면 주소: #home, #book-<책>, #memo-<책>[-<생각>], #review-<책>, #add, #edit-<책>, #prefs
+  [/^home$/, viewHome],
+  [/^book-(\w+)$/, viewBook],
+  [/^memo-(\w+)(?:-(\w+))?$/, viewMemo],
+  [/^review-(\w+)$/, viewReview],
+  [/^add$/, (m, app) => bookForm(app, null)],
+  [/^edit-(\w+)$/, (m, app) => bookForm(app, m[1])],
+  [/^prefs$/, viewSettings],
+];
+function go(path, replace = false) {
+  if (replace) location.replace('#' + path); else location.hash = path;
+}
+function back(fallback = 'home') {
+  // 앱 안에서 이동해 왔다면 이전 화면으로, 아니면 지정한 화면으로
+  if (render.count > 1) history.back();
+  else go(fallback, true);
+}
+function render() {
+  render.count = (render.count || 0) + 1;
+  const path = decodeURIComponent(location.hash.slice(1)) || 'home';
+  const app = $('#app');
+  for (const [re, fn] of routes) {
+    const m = path.match(re);
+    if (m) {
+      app.innerHTML = '';
+      app.className = 'app view-enter';
+      void app.offsetWidth; // restart animation
+      fn(m, app);
+      window.scrollTo(0, 0);
+      return;
+    }
+  }
+  go('home', true);
+}
+window.addEventListener('hashchange', render);
+
+function topbar({ title, sub, backTo, right = '' }) {
+  return `<header class="topbar">
+    ${backTo !== undefined ? `<button class="icon-btn" data-back="${backTo}" aria-label="뒤로">${ICONS.back}</button>` : ''}
+    <div style="flex:1;${backTo !== undefined ? 'margin-left:12px' : ''}">
+      ${title ? `<div class="title">${title}</div>` : ''}
+      ${sub ? `<div class="sub">${sub}</div>` : ''}
+    </div>
+    ${right}
+  </header>`;
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-back]');
+  if (b) back(b.dataset.back || 'home');
+});
+
+// ---------------------------------------------------------------- home
+function viewHome(_, app) {
+  setBackground('home');
+  const reading = state.books.filter((b) => b.status === 'reading')
+    .sort((a, b) => lastActivity(b).localeCompare(lastActivity(a)));
+  const paused = state.books.filter((b) => b.status === 'paused');
+  const want = state.books.filter((b) => b.status === 'want');
+  const done = state.books.filter((b) => b.status === 'done')
+    .sort((a, b) => (b.endDate || '').localeCompare(a.endDate || ''));
+  const thisYear = String(new Date().getFullYear());
+  const doneThisYear = done.filter((b) => (b.endDate || '').startsWith(thisYear)).length;
+
+  const readingCard = (b) => {
+    const memo = latestMemo(b);
+    const idle = daysBetween(lastActivity(b));
+    const badge = idle >= 30
+      ? `<span class="badge stale">${idle}일째 쉬는 중</span>`
+      : `<span class="badge">${daysBetween(b.startDate) + 1}일째</span>`;
+    return `<a class="book-card" href="#book-${b.id}">
+      ${coverHTML(b)}
+      <div class="info">
+        <h3>${esc(b.title)}</h3>
+        <div class="author">${esc(b.author)}</div>
+        <div class="meta">${fmtDate(b.startDate)} 시작 ${badge}</div>
+        ${memo ? `<div class="last"><span><b>${relDays(memo.date)}</b>${esc(memo.text)}</span></div>`
+               : `<div class="last"><b>아직 남긴 생각이 없어요</b></div>`}
+      </div>
+    </a>`;
+  };
+  const shelf = (list, cap) => list.length
+    ? `<div class="panel"><div class="shelf">${list.map((b) => `<a href="#book-${b.id}">${coverHTML(b)}<div class="cap">${cap(b)}</div></a>`).join('')}</div></div>`
+    : '';
+
+  app.innerHTML = `
+    ${topbar({ title: 'Project Book', sub: `읽는 중 ${reading.length}권 · 올해 완독 ${doneThisYear}권`,
+      right: `<button class="icon-btn" onclick="go('prefs')" aria-label="설정">${ICONS.gear}</button>` })}
+
+    <div class="section-title">지금 읽고 있는 책 <span class="count">${reading.length}권</span></div>
+    ${reading.length ? reading.map(readingCard).join('')
+      : `<div class="panel empty">읽고 있는 책이 없어요.<br>아래 + 버튼으로 책을 추가해 보세요.</div>`}
+
+    ${paused.length ? `<div class="section-title">잠시 멈춘 책 <span class="count">${paused.length}권</span></div>
+      ${shelf(paused, (b) => `${esc(b.title)}`)}` : ''}
+
+    ${want.length ? `<div class="section-title">읽고 싶은 책 <span class="count">${want.length}권</span></div>
+      ${shelf(want, (b) => `${esc(b.title)}`)}` : ''}
+
+    <div class="section-title">다 읽은 책 <span class="count">${done.length}권</span></div>
+    ${done.length ? shelf(done, (b) => `${b.review ? `<div class="stars-mini">${'★'.repeat(b.review.rating || 0)}</div>` : ''}${fmtShort(b.endDate)}`)
+      : `<div class="panel empty">완독한 책이 여기에 꽂혀요.</div>`}
+
+    <button class="fab" onclick="go('add')" aria-label="책 추가">+</button>
+  `;
+}
+
+// ---------------------------------------------------------------- book detail
+const STATUS_LABEL = { reading: '읽는 중', done: '다 읽음', want: '읽고 싶음', paused: '잠시 멈춤' };
+
+function viewBook(m, app) {
+  const b = bookById(m[1]);
+  if (!b) return go('home', true);
+  setBackground('book');
+  const memos = [...b.memos].sort((x, y) => (y.date + y.id).localeCompare(x.date + x.id));
+  const span = b.startDate ? (daysBetween(b.startDate, b.endDate || today()) + 1) + '일' : '—';
+
+  let actions = '';
+  if (b.status === 'reading') actions = `
+      <button class="btn rose" onclick="go('memo-${b.id}')">생각 남기기</button>
+      <button class="btn light" onclick="finishBook('${b.id}')">다 읽었어요</button>`;
+  else if (b.status === 'want' || b.status === 'paused') actions = `
+      <button class="btn sage" onclick="startBook('${b.id}')">${b.status === 'paused' ? '다시 읽기' : '읽기 시작'}</button>
+      ${b.status === 'paused' ? `<button class="btn light" onclick="go('memo-${b.id}')">생각 남기기</button>` : ''}`;
+  else if (b.status === 'done') actions = `
+      <button class="btn rose" onclick="go('review-${b.id}')">${b.review ? '독후감 고치기' : '독후감 쓰기'}</button>
+      <button class="btn light" onclick="go('memo-${b.id}')">생각 더하기</button>`;
+
+  app.innerHTML = `
+    ${topbar({ backTo: 'home', right: `<button class="icon-btn" onclick="go('edit-${b.id}')" aria-label="책 정보 수정">${ICONS.edit}</button>` })}
+    <div class="panel">
+      <div class="detail-head">
+        ${coverHTML(b, 'lg')}
+        <div>
+          <h1>${esc(b.title)}</h1>
+          <div class="author">${esc(b.author)}</div>
+          <span class="status-chip status-${b.status}">${STATUS_LABEL[b.status]}</span>
+        </div>
+      </div>
+      <div class="dates">
+        <div><div class="k">시작한 날</div><div class="v">${fmtShort(b.startDate)}</div></div>
+        <div><div class="k">다 읽은 날</div><div class="v">${fmtShort(b.endDate)}</div></div>
+        <div><div class="k">함께한 시간</div><div class="v">${span}</div></div>
+      </div>
+      <div class="actions">${actions}</div>
+    </div>
+
+    ${b.status === 'done' ? `
+      <div class="section-title">독후감</div>
+      ${b.review ? `<div class="panel review-box">
+          <div class="stars">${stars(b.review.rating)}</div>
+          <div class="text">${esc(b.review.text)}</div>
+          <div class="when">${fmtDate(b.review.date)} 씀</div>
+        </div>`
+      : `<div class="panel empty">다 읽은 뒤의 생각을 남겨 보세요.<br><br><button class="btn rose small" onclick="go('review-${b.id}')">독후감 쓰기</button></div>`}` : ''}
+
+    <div class="section-title">읽으며 남긴 생각 <span class="count">${memos.length}개</span></div>
+    ${memos.length ? `<div class="panel"><div class="timeline">
+      ${memos.map((mm) => `<div class="memo">
+        <div class="when">${fmtDate(mm.date)}${mm.page ? `<span class="page">p.${esc(mm.page)}</span>` : ''}
+          <button class="edit" onclick="go('memo-${b.id}-${mm.id}')">고치기</button></div>
+        <div class="text">${esc(mm.text)}</div>
+      </div>`).join('')}
+    </div></div>` : `<div class="panel empty">책을 읽다 떠오른 생각을 짧게 적어 두세요.</div>`}
+  `;
+}
+
+window.startBook = (id) => {
+  const b = bookById(id);
+  b.status = 'reading';
+  if (!b.startDate) b.startDate = today();
+  save(); toast('읽기 시작! 오늘 날짜로 기록했어요'); render();
+};
+window.finishBook = (id) => {
+  const b = bookById(id);
+  b.status = 'done'; b.endDate = today();
+  save(); toast('완독을 축하해요 🎉');
+  go('review-' + id);
+};
+
+// ---------------------------------------------------------------- memo
+function viewMemo(m, app) {
+  const b = bookById(m[1]);
+  if (!b) return go('home', true);
+  setBackground('memo');
+  const existing = m[2] ? b.memos.find((x) => x.id === m[2]) : null;
+  const memo = existing || { date: today(), page: '', text: '' };
+
+  app.innerHTML = `
+    ${topbar({ backTo: 'book-' + b.id })}
+    <div class="form-title">${existing ? '생각 고치기' : '오늘의 생각'}</div>
+    <div class="form-sub">《${esc(b.title)}》</div>
+    <div class="panel">
+      <div class="row">
+        <div class="field"><label>날짜</label><input class="input" type="date" id="f-date" value="${memo.date}"></div>
+        <div class="field narrow"><label>쪽수 (선택)</label><input class="input" id="f-page" inputmode="numeric" placeholder="예: 132" value="${esc(memo.page)}"></div>
+      </div>
+      <div class="field"><label>떠오른 생각</label>
+        <textarea class="input handwrite" id="f-text" placeholder="마음에 남은 문장, 떠오른 생각...">${esc(memo.text)}</textarea></div>
+      <div class="actions">
+        ${existing ? `<button class="btn danger" id="del">지우기</button>` : ''}
+        <button class="btn rose" id="ok">남기기</button>
+      </div>
+    </div>`;
+
+  $('#ok').onclick = () => {
+    const text = $('#f-text').value.trim();
+    if (!text) return toast('내용을 적어 주세요');
+    const data = { date: $('#f-date').value || today(), page: $('#f-page').value.trim(), text };
+    if (existing) Object.assign(existing, data);
+    else b.memos.push({ id: uid(), ...data });
+    save(); toast('생각을 남겼어요');
+    back('book-' + b.id);
+  };
+  if (existing) $('#del').onclick = async () => {
+    if (!(await ask('이 생각을 지울까요?'))) return;
+    b.memos = b.memos.filter((x) => x !== existing);
+    save(); toast('지웠어요'); back('book-' + b.id);
+  };
+  if (!existing) setTimeout(() => $('#f-text').focus(), 300);
+}
+
+// ---------------------------------------------------------------- review
+function viewReview(m, app) {
+  const b = bookById(m[1]);
+  if (!b) return go('home', true);
+  setBackground('review');
+  const r = b.review || { rating: 0, text: '', date: today() };
+  let rating = r.rating;
+
+  app.innerHTML = `
+    ${topbar({ backTo: 'book-' + b.id })}
+    <div class="form-title">독후감</div>
+    <div class="form-sub">《${esc(b.title)}》 · ${fmtShort(b.startDate)} ~ ${fmtShort(b.endDate)}</div>
+    <div class="panel">
+      <div class="field"><label>별점 (선택)</label>
+        <div class="star-input" id="stars">${[1, 2, 3, 4, 5].map((i) => `<button data-v="${i}" aria-label="${i}점">★</button>`).join('')}</div></div>
+      <div class="field"><label>다 읽고 난 뒤의 생각</label>
+        <textarea class="input" id="f-text" style="min-height:300px" placeholder="이 책은 나에게 어떤 책이었나요?">${esc(r.text)}</textarea></div>
+      ${b.memos.length ? `<div class="hint">읽는 동안 남긴 생각 ${b.memos.length}개가 책 페이지에 함께 보관돼요.</div>` : ''}
+      <div class="actions"><button class="btn rose" id="ok">저장하기</button></div>
+    </div>`;
+
+  const paint = () => [...$('#stars').children].forEach((el) => el.classList.toggle('on', +el.dataset.v <= rating));
+  paint();
+  $('#stars').onclick = (e) => {
+    const v = e.target.closest('button')?.dataset.v;
+    if (!v) return;
+    rating = rating === +v ? 0 : +v; paint();
+  };
+  $('#ok').onclick = () => {
+    const text = $('#f-text').value.trim();
+    if (!text && !rating) return toast('한 줄이라도 남겨 주세요');
+    b.review = { rating, text, date: b.review?.date || today() };
+    save(); toast('독후감을 저장했어요');
+    back('book-' + b.id);
+  };
+}
+
+// ---------------------------------------------------------------- add / edit book
+function bookForm(app, id) {
+  const b = id ? bookById(id) : null;
+  if (id && !b) return go('home', true);
+  setBackground('form');
+  const d = b ? { ...b } : { title: '', author: '', cover: null, status: 'reading', startDate: today(), endDate: '' };
+  let cover = d.cover;
+  let status = d.status;
+
+  app.innerHTML = `
+    ${topbar({ backTo: b ? 'book-' + b.id : 'home' })}
+    <div class="form-title">${b ? '책 정보 고치기' : '새 책 꽂기'}</div>
+    <div class="panel">
+      <div class="field cover-pick">
+        <div id="cover-prev"></div>
+        <div>
+          <label class="btn light small" style="display:inline-block">표지 사진 고르기
+            <input type="file" accept="image/*" id="f-cover" hidden></label>
+          <div class="hint">사진이 없으면 예쁜 색 표지를 만들어 드려요</div>
+          ${cover ? `<button class="btn small danger" id="rm-cover" style="margin-top:6px">사진 빼기</button>` : ''}
+        </div>
+      </div>
+      <div class="field"><label>책 제목</label><input class="input" id="f-title" value="${esc(d.title)}" placeholder="제목"></div>
+      <div class="field"><label>지은이</label><input class="input" id="f-author" value="${esc(d.author)}" placeholder="지은이"></div>
+      <div class="field"><label>상태</label>
+        <div class="seg" id="f-status">${Object.entries(STATUS_LABEL).map(([k, v]) => `<button data-v="${k}">${v}</button>`).join('')}</div></div>
+      <div class="row">
+        <div class="field"><label>시작한 날</label><input class="input" type="date" id="f-start" value="${d.startDate || ''}"></div>
+        <div class="field" id="end-wrap"><label>다 읽은 날</label><input class="input" type="date" id="f-end" value="${d.endDate || ''}"></div>
+      </div>
+      <div class="actions"><button class="btn rose" id="ok">${b ? '저장하기' : '책장에 꽂기'}</button></div>
+      ${b ? `<div class="actions"><button class="btn danger" id="del">이 책 지우기</button></div>` : ''}
+    </div>`;
+
+  const paintCover = () => {
+    $('#cover-prev').innerHTML = coverHTML({ title: $('#f-title').value || '제목', cover, tint: d.tint || COVER_TINTS[state.books.length % COVER_TINTS.length] });
+  };
+  const paintStatus = () => {
+    [...$('#f-status').children].forEach((el) => el.classList.toggle('on', el.dataset.v === status));
+    $('#end-wrap').style.visibility = status === 'done' ? 'visible' : 'hidden';
+  };
+  paintCover(); paintStatus();
+  $('#f-title').oninput = paintCover;
+  $('#f-status').onclick = (e) => {
+    const v = e.target.closest('button')?.dataset.v;
+    if (!v) return;
+    status = v; paintStatus();
+    if (v === 'done' && !$('#f-end').value) $('#f-end').value = today();
+  };
+  $('#f-cover').onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    cover = await resizeImage(f, 360, 0.8); paintCover();
+  };
+  if ($('#rm-cover')) $('#rm-cover').onclick = () => { cover = null; paintCover(); };
+
+  $('#ok').onclick = () => {
+    const title = $('#f-title').value.trim();
+    if (!title) return toast('책 제목을 적어 주세요');
+    const data = {
+      title, author: $('#f-author').value.trim(), cover, status,
+      startDate: $('#f-start').value || (status === 'want' ? '' : today()),
+      endDate: status === 'done' ? ($('#f-end').value || today()) : '',
+    };
+    if (b) {
+      Object.assign(b, data);
+      save(); toast('고쳤어요'); back('book-' + b.id);
+    } else {
+      const nb = { id: uid(), createdAt: today(), memos: [], review: null,
+        tint: COVER_TINTS[state.books.length % COVER_TINTS.length], ...data };
+      state.books.push(nb);
+      save(); toast('책장에 꽂았어요'); go('book-' + nb.id, true);
+    }
+  };
+  if (b) $('#del').onclick = async () => {
+    if (!(await ask(`《${b.title}》과 남긴 생각, 독후감을 모두 지울까요?`))) return;
+    state.books = state.books.filter((x) => x !== b);
+    save(); toast('지웠어요'); go('home', true);
+  };
+}
+
+function resizeImage(file, maxW, quality) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxW / img.width);
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      resolve(c.toDataURL('image/jpeg', quality));
+    };
+    img.onerror = reject;
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+// ---------------------------------------------------------------- settings
+function viewSettings(_, app) {
+  let screen = viewSettings.screen || 'home';
+  setBackground(screen);
+
+  const paint = () => {
+    setBackground(screen);
+    const cur = state.backgrounds[screen];
+    const customs = Object.entries(state.customBgs);
+    app.innerHTML = `
+      ${topbar({ backTo: 'home', title: '설정' })}
+      <div class="section-title">화면별 배경</div>
+      <div class="panel">
+        <div class="seg screen-tabs" id="tabs">${SCREENS.map((s) => `<button data-v="${s.id}" class="${s.id === screen ? 'on' : ''}">${s.name}</button>`).join('')}</div>
+        <div class="bg-grid" id="grid">
+          ${BG_PRESETS.map((p) => `<button class="bg-swatch ${cur === p.id ? 'on' : ''}" data-v="${p.id}" style="background-image:url('bg/${p.id}.jpg')"><span class="lbl">${p.name}</span></button>`).join('')}
+          ${customs.map(([k, url], i) => `<button class="bg-swatch ${cur === k ? 'on' : ''}" data-v="${k}" style="background-image:url('${url}')"><span class="lbl">내 사진 ${i + 1}</span></button>`).join('')}
+          <label class="bg-swatch upload" aria-label="내 사진 추가">+<input type="file" accept="image/*" id="bg-up" hidden></label>
+        </div>
+        <div class="hint">내 사진을 꾹 누르면 지울 수 있어요. 글씨가 잘 보이도록 화면 위에 반투명 종이가 덮여요.</div>
+      </div>
+
+      <div class="section-title">기록 지키기</div>
+      <div class="panel">
+        <div style="font-size:14px;margin-bottom:12px">기록은 이 폰 안에만 저장돼요. 가끔 백업 파일을 만들어 구글 드라이브 같은 곳에 보관해 두세요.</div>
+        <div class="actions" style="margin-top:0">
+          <button class="btn" id="export">백업 파일 만들기</button>
+          <label class="btn light" style="text-align:center">백업 불러오기<input type="file" accept="application/json,.json" id="import" hidden></label>
+        </div>
+      </div>
+
+      <div class="section-title">처음으로</div>
+      <div class="panel">
+        <div style="font-size:14px;margin-bottom:12px">지금 보이는 책들은 맛보기용 예시예요. 직접 쓰기 시작할 때 지워 주세요.</div>
+        <button class="btn danger" id="wipe" style="width:100%">모든 기록 지우기</button>
+      </div>
+      <div class="hint" style="text-align:center">Project Book · 시안 v0.1</div>`;
+
+    $('#tabs').onclick = (e) => {
+      const v = e.target.closest('button')?.dataset.v;
+      if (v) { screen = viewSettings.screen = v; paint(); }
+    };
+    $('#grid').onclick = (e) => {
+      const v = e.target.closest('button')?.dataset.v;
+      if (v) { state.backgrounds[screen] = v; save(); paint(); }
+    };
+    let pressTimer;
+    $('#grid').addEventListener('pointerdown', (e) => {
+      const v = e.target.closest('button')?.dataset.v;
+      if (!v || !state.customBgs[v]) return;
+      pressTimer = setTimeout(async () => {
+        if (!(await ask('이 사진을 배경 목록에서 지울까요?'))) return;
+        delete state.customBgs[v];
+        for (const k in state.backgrounds) if (state.backgrounds[k] === v) state.backgrounds[k] = DEFAULT_BG[k];
+        save(); paint();
+      }, 700);
+    });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => $('#grid').addEventListener(ev, () => clearTimeout(pressTimer)));
+    $('#bg-up').onchange = async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const key = 'custom-' + uid();
+      state.customBgs[key] = await resizeImage(f, 1080, 0.75);
+      state.backgrounds[screen] = key;
+      save(); toast('배경으로 설정했어요'); paint();
+    };
+    $('#export').onclick = exportBackup;
+    $('#import').onchange = importBackup;
+    $('#wipe').onclick = async () => {
+      if (!(await ask('모든 책과 기록을 지울까요? 되돌릴 수 없어요.'))) return;
+      state = { version: 1, books: [], backgrounds: { ...DEFAULT_BG }, customBgs: {} };
+      save(); toast('깨끗해졌어요'); go('home', true);
+    };
+  };
+  paint();
+}
+
+function exportBackup() {
+  const blob = new Blob([JSON.stringify(state, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `projectbook-backup-${today()}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  toast('백업 파일을 만들었어요');
+}
+async function importBackup(e) {
+  const f = e.target.files[0];
+  if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    if (!Array.isArray(data.books)) throw new Error('bad file');
+    if (!(await ask(`책 ${data.books.length}권이 든 백업이에요. 지금 기록을 이걸로 바꿀까요?`, '불러오기'))) return;
+    state = { ...data, backgrounds: { ...DEFAULT_BG, ...data.backgrounds }, customBgs: data.customBgs || {} };
+    save(); toast('백업을 불러왔어요'); go('home', true);
+  } catch (err) {
+    toast('백업 파일을 읽지 못했어요');
+  }
+}
+
+// ---------------------------------------------------------------- sample data
+function sampleData() {
+  const b = (o) => ({ id: uid(), createdAt: o.startDate || daysAgo(5), memos: [], review: null, cover: null, endDate: '', ...o });
+  const books = [
+    b({ title: '코스모스', author: '칼 세이건', status: 'reading', startDate: daysAgo(94), tint: COVER_TINTS[2],
+      memos: [
+        { id: 'm1', date: daysAgo(90), page: '32', text: '우리는 별의 먼지로 만들어졌다는 말, 이상하게 위로가 된다.' },
+        { id: 'm2', date: daysAgo(47), page: '188', text: '알렉산드리아 도서관이 불탄 이야기에서 한참 멈춰 있었다.' },
+      ] }),
+    b({ title: '작별하지 않는다', author: '한강', status: 'reading', startDate: daysAgo(21), tint: COVER_TINTS[0],
+      memos: [
+        { id: 'm3', date: daysAgo(3), page: '121', text: '눈이 내리는 장면마다 숨을 고르게 된다. 천천히 읽고 싶은 책.' },
+      ] }),
+    b({ title: '사피엔스', author: '유발 하라리', status: 'reading', startDate: daysAgo(160), tint: COVER_TINTS[3], memos: [
+        { id: 'm4', date: daysAgo(70), page: '210', text: '농업혁명은 역사상 최대의 사기였다 — 동의하기 어렵지만 계속 생각난다.' },
+      ] }),
+    b({ title: '모순', author: '양귀자', status: 'done', startDate: daysAgo(70), endDate: daysAgo(40), tint: COVER_TINTS[4],
+      memos: [{ id: 'm5', date: daysAgo(55), page: '80', text: '인생은 탐구하면서 살아가는 것. 안진진이라는 이름이 좋다.' }],
+      review: { rating: 5, date: daysAgo(39), text: '행복과 불행이 한 몸이라는 걸 이렇게 담담하게 보여주는 소설이라니.\n다 읽고 나서 한동안 내 주변 사람들을 다르게 보게 됐다. 몇 년 뒤에 다시 읽고 싶다.' } }),
+    b({ title: '데미안', author: '헤르만 헤세', status: 'done', startDate: daysAgo(200), endDate: daysAgo(150), tint: COVER_TINTS[1],
+      review: { rating: 4, date: daysAgo(150), text: '새는 알에서 나오려고 투쟁한다. 20대에 읽었을 때와 전혀 다르게 읽혔다.' } }),
+    b({ title: '불편한 편의점', author: '김호연', status: 'done', startDate: daysAgo(300), endDate: daysAgo(280), tint: COVER_TINTS[5] }),
+    b({ title: '총 균 쇠', author: '재레드 다이아몬드', status: 'paused', startDate: daysAgo(250), tint: COVER_TINTS[6] }),
+    b({ title: '물고기는 존재하지 않는다', author: '룰루 밀러', status: 'want', startDate: '', tint: COVER_TINTS[1] }),
+    b({ title: '이처럼 사소한 것들', author: '클레어 키건', status: 'want', startDate: '', tint: COVER_TINTS[0] }),
+  ];
+  return { version: 1, books, backgrounds: { ...DEFAULT_BG }, customBgs: {} };
+}
+
+// ---------------------------------------------------------------- start
+window.go = go;
+state = load();
+if (!hasSaved()) save();
+render();
