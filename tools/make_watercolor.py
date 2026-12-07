@@ -78,7 +78,7 @@ PRESETS = {
 }
 
 
-MUTE = 0.5  # 0 = 원래 색, 1 = 완전한 회색. 색을 차분하게 죽이는 정도
+MUTE = 0.75 # 0 = 원래 색, 1 = 완전한 회색. 색을 차분하게 죽이는 정도
 
 
 def mute(color, amount=MUTE):
@@ -95,7 +95,7 @@ def main():
         rng = np.random.default_rng(seed)
         canvas = np.ones((H, W, 3), np.float32) * np.array(PAPER, np.float32)
         for color, fx, fy, r, s in washes:
-            canvas = wash(rng, canvas, mute(color), fx * W, fy * H, r, s * 0.9)
+            canvas = wash(rng, canvas, mute(color), fx * W, fy * H, r, s * 0.75)
         canvas = paper_texture(rng, canvas)
         img = Image.fromarray(canvas.clip(0, 255).astype(np.uint8))
         path = os.path.join(OUT, f"{name}.jpg")
