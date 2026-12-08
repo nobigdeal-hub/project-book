@@ -12,9 +12,8 @@ const BG_PRESETS = [
 const SCREENS = [
   { id: 'home', name: '홈' }, { id: 'book', name: '책 상세' },
   { id: 'memo', name: '생각 쓰기' }, { id: 'review', name: '독후감' }, { id: 'form', name: '책 등록' },
-  { id: 'shelf', name: '책장' },
 ];
-const DEFAULT_BG = { home: 'fog', book: 'ink', memo: 'rain', review: 'cloud', form: 'pencil', shelf: 'plain' };
+const DEFAULT_BG = { home: 'fog', book: 'ink', memo: 'rain', review: 'cloud', form: 'pencil' };
 // 예전 시안의 배경 이름 → 지금 이름
 const OLD_BG = { paper: 'plain', spring: 'fog', forest: 'ink', sea: 'rain', sunset: 'pencil', lavender: 'cloud', autumn: 'ash' };
 
@@ -225,6 +224,7 @@ function render() {
     if (m) {
       app.innerHTML = '';
       app.className = 'app view-enter';
+      document.body.classList.remove('dark-room');
       void app.offsetWidth; // restart animation
       fn(m, app);
       window.scrollTo(0, 0);
@@ -368,8 +368,21 @@ function spineHTML(b) {
 function faceHTML(b) {
   return `<a class="face" href="#book-${b.id}">${coverHTML(b, 'shelf-cover')}</a>`;
 }
+// 어두운 방에 조명 하나. 조명을 누르면 켜고 끈다 (이 기기에만 기억)
+const LAMP_KEY = 'projectbook.lamp';
+const lampOn = () => { try { return localStorage.getItem(LAMP_KEY) !== 'off'; } catch (e) { return true; } };
+const LAMP_SVG = `<svg class="lamp-svg" viewBox="0 0 120 110" aria-hidden="true">
+  <line x1="60" y1="0" x2="60" y2="44" stroke="#2b221b" stroke-width="2"/>
+  <rect x="55" y="40" width="10" height="10" rx="2" fill="#6b5236"/>
+  <path d="M60 48 C 38 50, 26 66, 22 84 L 98 84 C 94 66, 82 50, 60 48 Z" fill="url(#shade)"/>
+  <path d="M22 84 L 98 84" stroke="#a88a58" stroke-width="2"/>
+  <ellipse class="bulb" cx="60" cy="86" rx="15" ry="7"/>
+  <defs><linearGradient id="shade" x1="0" x2="1">
+    <stop offset="0" stop-color="#2f2a24"/><stop offset=".45" stop-color="#57503f"/><stop offset="1" stop-color="#26211c"/>
+  </linearGradient></defs></svg>`;
 function viewShelf(_, app) {
-  setBackground('shelf');
+  document.body.classList.add('dark-room');
+  $('#bg').style.backgroundImage = 'radial-gradient(ellipse 70% 45% at 50% 18%, rgba(120, 88, 52, .35), transparent 70%), linear-gradient(180deg, #1b1510, #120e0b)';
   const by = (st) => state.books.filter((b) => b.status === st);
   const reading = by('reading').sort((a, b) => lastActivity(b).localeCompare(lastActivity(a)));
   const done = by('done').sort((a, b) => (approxDate(a.endDate) || '').localeCompare(approxDate(b.endDate) || ''));
@@ -382,15 +395,24 @@ function viewShelf(_, app) {
 
   app.innerHTML = `
     ${topbar({ backTo: 'home', title: '내 책장', sub: `모두 ${state.books.length}권 · 다 읽은 책 ${done.length}권` })}
+    <div class="room ${lampOn() ? 'lit' : ''}">
+    <button class="lamp" id="lamp" aria-label="조명 켜고 끄기">${LAMP_SVG}</button>
+    <div class="light-cone"></div>
     <div class="bookcase">
       ${groups.length ? groups.map(([name, list, fn]) => `
         <div class="shelf-label"><span>${name} · ${list.length}권</span></div>
         <div class="shelf-books">${list.map(fn).join('')}</div>`).join('')
         : '<div class="shelf-books"></div>'}
     </div>
+    </div>
     ${groups.length ? '' : '<div class="panel empty">아직 책장이 비어 있어요.<br>홈에서 + 버튼으로 책을 꽂아 보세요.</div>'}
   `;
 
+  $('#lamp').onclick = () => {
+    const on = !lampOn();
+    try { localStorage.setItem(LAMP_KEY, on ? 'on' : 'off'); } catch (e) { /* */ }
+    $('.room').classList.toggle('lit', on);
+  };
   // 표지가 있는 책은 표지 색으로 책등을 칠한다
   for (const b of [...done, ...by('paused'), ...by('want')]) {
     if (!b.cover || spineColors[b.id]) continue;
