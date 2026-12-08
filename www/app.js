@@ -1245,6 +1245,31 @@ function sampleData() {
   return { version: 1, isSample: true, books, backgrounds: { ...DEFAULT_BG }, customBgs: {} };
 }
 
+// 예시 책에 진짜 표지를 붙인다: 책 검색으로 찾아서 표지 그림을 폰에 저장 (처음 한 번)
+async function fillSampleCovers() {
+  if (!state.isSample || !canSearch() || fillSampleCovers.busy) return;
+  const todo = state.books.filter((b) => !b.cover);
+  if (!todo.length) return;
+  fillSampleCovers.busy = true;
+  const norm = (t) => String(t).replace(/\s|[()\[\]:·,.-]/g, '');
+  let changed = false;
+  await Promise.all(todo.map(async (b) => {
+    try {
+      const items = (await searchBooks(`${b.title} ${b.author}`)).filter((it) => /^https:\/\//.test(it.thumb));
+      const it = items.find((x) => norm(x.title).startsWith(norm(b.title))) || items[0];
+      if (!it) return;
+      const cover = await coverFromUrl(it.thumb);
+      if (cover && state.isSample && state.books.includes(b)) { b.cover = cover; changed = true; }
+    } catch (e) { /* 다음에 다시 */ }
+  }));
+  fillSampleCovers.busy = false;
+  if (changed && state.isSample) {
+    save();
+    const path = location.hash.slice(1) || 'home';
+    if (!/^(add|edit-|memo-|review-)/.test(path)) render();
+  }
+}
+
 window.startFresh = async () => {
   if (!(await ask('예시 책을 모두 지우고 빈 책장에서 시작할까요?', '시작하기'))) return;
   state = { version: 1, isSample: false, books: [], backgrounds: state.backgrounds, customBgs: state.customBgs };
@@ -1257,6 +1282,7 @@ state = load();
 if (!hasSaved()) save();
 render();
 scheduleSync(300);
+fillSampleCovers();
 
 // 웹앱: 오프라인에서도 열리게 하고, 브라우저가 기록을 함부로 지우지 않도록 요청
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
