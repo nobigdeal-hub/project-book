@@ -320,3 +320,10 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 32px;
 .r-info { min-width: 0; display: flex; flex-direction: column; font-size: 14px; line-height: 1.4; }
 .r-info b { font-weight: 700; }
 .r-info span { font-size: 12.5px; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#search-tip { margin: 8px 2px 0; }
+#search-tip[hidden] { display: none; }
+.manual { display: block; width: 100%; text-align: left; border: none; background: rgba(59, 53, 48, .05);
+  padding: 12px; font-size: 13.5px; color: var(--ink-soft); }
+.manual b { color: var(--accent); font-weight: 700; }
+.no-result { margin-top: 10px; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); background: rgba(255,255,255,.7); }
+.no-result .hint { margin: 0; padding: 12px; }

@@ -556,6 +556,12 @@ function bookForm(app, id) {
     if (pick.thumb) {
       coverFromUrl(pick.thumb).then((c) => { if (c) { cover = c; paintCover(); } });
     }
+  }, (q) => {
+    // 직접 입력: 검색어를 제목 칸에 넣고 지은이 칸으로
+    if (q && !$('#f-title').value.trim()) $('#f-title').value = q;
+    paintCover();
+    $('#f-title').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setTimeout(() => ($('#f-title').value.trim() ? $('#f-author') : $('#f-title')).focus(), 350);
   });
 
   $('#ok').onclick = () => {
@@ -663,18 +669,25 @@ function searchBoxHTML() {
       <button class="btn small" type="submit">검색</button>
     </form>
     <div id="results"></div>
+    <div class="hint" id="search-tip">검색에 안 나오는 책은 아래 <b>책 제목</b> 칸에 직접 적어도 돼요.</div>
   </div>`;
 }
 
-function bindSearch(onPick) {
+function bindSearch(onPick, onManual) {
   const form = $('#search-form');
   if (!form) return;
   let items = [];
+  let lastQ = '';
+  // 검색에 없을 때: 검색어를 제목 칸에 옮겨 직접 입력으로
+  const manualBtn = (q) => `<button type="button" class="manual" data-manual="1">
+      찾는 책이 없나요? <b>${q ? `‘${esc(q)}’ 제목으로 ` : ''}직접 입력하기</b></button>`;
   form.onsubmit = async (e) => {
     e.preventDefault();
     const q = $('#q').value.trim();
     if (!q) return;
     $('#q').blur();
+    lastQ = q;
+    $('#search-tip').hidden = true;
     $('#results').innerHTML = '<div class="hint">찾는 중…</div>';
     try {
       items = await searchBooks(q);
@@ -683,18 +696,27 @@ function bindSearch(onPick) {
             ${/^https:\/\//.test(it.thumb) ? `<img src="${esc(it.thumb)}" alt="" loading="lazy">` : '<span class="noimg"></span>'}
             <span class="r-info"><b>${esc(it.title)}</b>
               <span>${esc([it.author, it.publisher, it.year].filter(Boolean).join(' · '))}</span></span>
-          </button>`).join('')}</div>`
-        : '<div class="hint">찾는 책이 없어요. 다른 말로 검색해 보세요.</div>';
+          </button>`).join('')}${manualBtn(q)}</div>`
+        : `<div class="no-result"><div class="hint">‘${esc(q)}’(으)로 찾은 책이 없어요. 해외 책이나 오래된 책은 안 나올 수 있어요.
+            다른 말(원래 제목, 지은이 이름)로 찾아보거나 직접 입력해 주세요.</div>${manualBtn(q)}</div>`;
     } catch (err) {
-      $('#results').innerHTML = `<div class="hint">${esc(err.message)}</div>`;
+      $('#results').innerHTML = `<div class="no-result"><div class="hint">${esc(err.message)}</div>${manualBtn(q)}</div>`;
     }
   };
   $('#results').onclick = (e) => {
+    if (e.target.closest('[data-manual]')) {
+      $('#results').innerHTML = '';
+      $('#q').value = '';
+      $('#search-tip').hidden = false;
+      onManual(lastQ);
+      return;
+    }
     const i = e.target.closest('.result')?.dataset.i;
     if (i === undefined) return;
     const it = items[+i];
     $('#results').innerHTML = '';
     $('#q').value = '';
+    $('#search-tip').hidden = false;
     onPick(it);
     toast('책 정보를 채웠어요');
   };
