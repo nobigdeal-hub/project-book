@@ -487,10 +487,10 @@ function bookForm(app, id) {
       <div class="field cover-pick">
         <div id="cover-prev"></div>
         <div>
-          <label class="btn light small" style="display:inline-block">표지 사진 고르기
+          <label class="btn light small" style="display:inline-block">표지 사진 사진첩에서 고르기
             <input type="file" accept="image/*" id="f-cover" hidden></label>
           <div class="hint" id="cover-hint"></div>
-          <button class="btn small danger" id="rm-cover" style="margin-top:6px">사진 빼기</button>
+          <button class="btn light small" id="rm-cover" style="margin-top:6px">다른 표지 고르기</button>
         </div>
       </div>
       <div class="field" id="cover-opts">
@@ -544,7 +544,11 @@ function bookForm(app, id) {
     if (!f) return;
     cover = await resizeImage(f, 360, 0.8); paintCover();
   };
-  $('#rm-cover').onclick = () => { cover = null; paintCover(); };
+  // 사진 표지를 빼고 색·모양 고르기를 보여 준다
+  $('#rm-cover').onclick = () => {
+    cover = null; paintCover();
+    $('#cover-opts').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
   bindSearch((pick) => {
     $('#f-title').value = pick.title;
     $('#f-author').value = pick.author;
