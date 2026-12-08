@@ -2,17 +2,21 @@
 
 실행:  python3 tools/make_backgrounds.py
 www/bg/ 에 JPEG 파일을 만든다.
+  <이름>.jpg       폰용 세로 그림 (900x1950)
+  <이름>-wide.jpg  PC용 가로 그림 (2400x1200). 가운데는 책장이 덮으니 그림은 양옆과 위아래에.
 
 배경마다 '먹의 농도' 지도를 그린 뒤 종이 위에 얹는다.
 글이 묻히지 않도록 그림은 화면 가장자리에 두고, 농도는 옅게 유지한다.
 """
 import math
 import os
+import sys
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-W, H = 900, 1950
+W, H = 900, 1950            # 지금 그리는 그림 크기 (main 에서 바꿔 가며 그린다)
+SIZES = [("", 900, 1950), ("-wide", 2400, 1200)]
 S = 2                       # 선을 매끈하게 그리려고 두 배로 그린 뒤 줄인다
 OUT = os.path.join(os.path.dirname(__file__), "..", "www", "bg")
 PAPER = np.array((246, 245, 243), np.float32)
@@ -21,8 +25,9 @@ GRAPHITE = np.array((78, 80, 88), np.float32)
 
 
 # ------------------------------------------------------------------ helpers
-def noise(rng, scale, octaves=4, w=W, h=H):
+def noise(rng, scale, octaves=4, w=None, h=None):
     """부드러운 잡음 (0~1)."""
+    w, h = w or W, h or H
     total = np.zeros((h, w), np.float32)
     amp = norm = 0.0
     amp = 1.0
@@ -65,6 +70,15 @@ def compose(rng, layers):
         d = np.clip(dens * grain, 0, 1)[..., None]
         canvas = canvas * (1 - d) + color * d
     return Image.fromarray(np.clip(canvas, 0, 255).astype(np.uint8))
+
+
+def area():
+    """폰 그림에 비해 넓이가 몇 배인지 (빗줄기·재 개수를 맞추려고)."""
+    return W * H / (900 * 1950)
+
+
+def wide():
+    return W > H
 
 
 def ridge(rng, x, base, amp, waves):
@@ -118,10 +132,13 @@ def ink(rng):
     stalks, leaves = big_layer(), big_layer()
     ds, dl = ImageDraw.Draw(stalks), ImageDraw.Draw(leaves)
     nodes = []
-    for sx, tilt, width, val in [(0.84, -0.07, 24, 150), (0.96, -0.03, 17, 105)]:
+    groups = [(0.84, -0.07, 24, 150), (0.96, -0.03, 17, 105)]
+    if wide():
+        groups = [(0.88, -0.07, 24, 150), (0.96, -0.03, 17, 105), (0.06, 0.05, 20, 120)]
+    for sx, tilt, width, val in groups:
         y = -40.0
         x = sx * W
-        while y < H * 0.48:
+        while y < H * (0.62 if wide() else 0.48):
             seg = rng.uniform(140, 200)
             x2, y2 = x + tilt * seg, y + seg
             ds.line([(x * S, y * S), ((x2) * S, (y2 - 5) * S)], fill=val, width=int(width * S))
@@ -149,7 +166,7 @@ def rain(rng):
     lines = big_layer()
     d = ImageDraw.Draw(lines)
     ang = math.radians(78)
-    for _ in range(420):
+    for _ in range(int(420 * area())):
         x, y = rng.uniform(-100, W), rng.uniform(-50, H * 0.85)
         L = rng.uniform(30, 110)
         v = int(rng.uniform(80, 160) * (1.0 - 0.5 * y / H))
@@ -157,8 +174,8 @@ def rain(rng):
                fill=v, width=3)
     ripples = big_layer()
     d2 = ImageDraw.Draw(ripples)
-    for _ in range(9):
-        cx, cy = rng.uniform(60, W - 60), rng.uniform(H * 0.88, H * 0.99)
+    for _ in range(int(9 * W / 900)):
+        cx, cy = rng.uniform(60, W - 60), rng.uniform(H * 0.88, H * (0.97 if wide() else 0.99))
         for k in range(rng.integers(2, 5)):
             r = 14 + k * rng.uniform(16, 24)
             v = int(190 - k * 35)
@@ -279,7 +296,10 @@ def cloud(rng):
     yy = np.mgrid[0:H, 0:W][0].astype(np.float32)
     sky = np.clip(1 - yy / (H * 0.42), 0, 1) ** 1.3 * 0.14
     dens = sky * (0.85 + noise(rng, 3, 3) * 0.3)
-    for cx, cy, w, h in [(W * 0.70, H * 0.12, 560, 130), (W * 0.15, H * 0.24, 380, 90)]:
+    spots = [(W * 0.70, H * 0.12, 560, 130), (W * 0.15, H * 0.24, 380, 90)]
+    if wide():
+        spots = [(W * 0.84, H * 0.16, 620, 140), (W * 0.13, H * 0.30, 460, 110), (W * 0.47, H * 0.07, 420, 80)]
+    for cx, cy, w, h in spots:
         m = cloud_mask(rng, cx, cy, w, h)
         shade = np.clip(blur(m, 4) - blur(np.roll(m, -18, axis=0), 6), 0, 1)  # 아랫면 그늘
         dens = dens * (1 - m) + shade * 0.10
@@ -290,7 +310,7 @@ def cloud(rng):
 def ash(rng):
     flakes = big_layer()
     d = ImageDraw.Draw(flakes)
-    for _ in range(1400):
+    for _ in range(int(1400 * area())):
         y = H * (1 - rng.random() ** 2.2)            # 아래쪽에 더 많이
         x = rng.uniform(0, W)
         r = rng.uniform(0.9, 3.4) * (1.6 if rng.random() < 0.1 else 1)
@@ -300,7 +320,7 @@ def ash(rng):
         d.polygon(pts, fill=v)
     smoke = big_layer()
     d2 = ImageDraw.Draw(smoke)
-    for fx in (0.18, 0.55, 0.86):                  # 서로 겹치지 않게 떨어뜨린 연기 세 줄기
+    for fx in ((0.10, 0.27, 0.74, 0.90) if wide() else (0.18, 0.55, 0.86)):                  # 서로 겹치지 않게 떨어뜨린 연기 세 줄기
         x, y = W * fx, H * 1.02
         pts = []
         ph = rng.uniform(0, 6.3)
@@ -327,12 +347,18 @@ PRESETS = {
 
 
 def main():
+    global W, H
     os.makedirs(OUT, exist_ok=True)
-    for name, (seed, fn) in PRESETS.items():
-        img = fn(np.random.default_rng(seed))
-        path = os.path.join(OUT, f"{name}.jpg")
-        img.save(path, quality=82, optimize=True, progressive=True)
-        print(name, os.path.getsize(path) // 1024, "KB")
+    only = set(sys.argv[1:])            # 예: python3 tools/make_backgrounds.py -wide
+    for suffix, w, h in SIZES:
+        if only and suffix not in only and (suffix or "tall") not in only:
+            continue
+        W, H = w, h
+        for name, (seed, fn) in PRESETS.items():
+            img = fn(np.random.default_rng(seed))
+            path = os.path.join(OUT, f"{name}{suffix}.jpg")
+            img.save(path, quality=82, optimize=True, progressive=True)
+            print(name + suffix, os.path.getsize(path) // 1024, "KB")
 
 
 if __name__ == "__main__":

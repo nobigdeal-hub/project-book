@@ -184,11 +184,15 @@ const ICONS = {
 };
 
 // ---------------------------------------------------------------- background
+// PC처럼 가로로 넓은 화면에서는 가로용 그림(-wide)을 쓴다. 세로 그림을 늘리면 위아래가 잘려서.
+const wideQuery = window.matchMedia('(min-aspect-ratio: 5/4)');
 function setBackground(screen) {
+  setBackground.screen = screen;
   const val = state.backgrounds[screen] || DEFAULT_BG[screen];
-  const url = state.customBgs[val] || `bg/${val}.jpg`;
+  const url = state.customBgs[val] || `bg/${val}${wideQuery.matches ? '-wide' : ''}.jpg`;
   $('#bg').style.backgroundImage = `url('${url}')`;
 }
+wideQuery.addEventListener?.('change', () => setBackground.screen && setBackground(setBackground.screen));
 
 // ---------------------------------------------------------------- router
 const routes = [
