@@ -88,6 +88,35 @@ function relDays(s) {
   if (n < 365) return `${Math.floor(n / 30)}달 전`;
   return `${Math.floor(n / 365)}년 전`;
 }
+// 책의 시작한 날·다 읽은 날은 정확하지 않아도 된다:
+// '2026-06-03'(정확한 날) · '2026-06'(몇 월쯤) · '2026'(몇 년쯤) · '?'(모름) · ''(없음)
+function dateKind(s) {
+  if (!s) return 'none';
+  if (s === '?') return 'unknown';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return 'day';
+  if (/^\d{4}-\d{2}$/.test(s)) return 'month';
+  if (/^\d{4}$/.test(s)) return 'year';
+  return 'none';
+}
+function yearText(y) { return +y === new Date().getFullYear() ? '올해' : `${y}년`; }
+function fmtBookDate(s, short = false) {
+  const [y, m] = (s || '').split('-');
+  switch (dateKind(s)) {
+    case 'day': return short ? fmtShort(s) : fmtDate(s);
+    case 'month': return `${short && +y !== new Date().getFullYear() ? y.slice(2) + '년' : yearText(y)} ${+m}월쯤`;
+    case 'year': return yearText(y);
+    case 'unknown': return '모름';
+    default: return '—';
+  }
+}
+// 정렬·비교용 대략의 날짜 (몇 월쯤 → 그달 15일, 몇 년쯤 → 7월 1일, 오늘을 넘지 않게)
+function approxDate(s) {
+  const k = dateKind(s);
+  let v = k === 'day' ? s : k === 'month' ? s + '-15' : k === 'year' ? s + '-07-01' : null;
+  if (v && v > today()) v = today();
+  return v;
+}
+
 function stars(n) { return '★'.repeat(n || 0) + '☆'.repeat(5 - (n || 0)); }
 
 function toast(msg) {
@@ -117,7 +146,7 @@ function ask(message, okLabel = '지우기') {
 
 function bookById(id) { return state.books.find((b) => b.id === id); }
 function lastActivity(b) {
-  const dates = [b.startDate, b.createdAt, ...b.memos.map((m) => m.date)].filter(Boolean).sort();
+  const dates = [approxDate(b.startDate), b.createdAt, ...b.memos.map((m) => m.date)].filter(Boolean).sort();
   return dates[dates.length - 1];
 }
 function latestMemo(b) {
@@ -204,22 +233,22 @@ function viewHome(_, app) {
   const paused = state.books.filter((b) => b.status === 'paused');
   const want = state.books.filter((b) => b.status === 'want');
   const done = state.books.filter((b) => b.status === 'done')
-    .sort((a, b) => (b.endDate || '').localeCompare(a.endDate || ''));
+    .sort((a, b) => (approxDate(b.endDate) || '').localeCompare(approxDate(a.endDate) || ''));
   const thisYear = String(new Date().getFullYear());
   const doneThisYear = done.filter((b) => (b.endDate || '').startsWith(thisYear)).length;
 
   const readingCard = (b) => {
     const memo = latestMemo(b);
     const idle = daysBetween(lastActivity(b));
-    const badge = idle >= 30
-      ? `<span class="badge stale">${idle}일째 쉬는 중</span>`
-      : `<span class="badge">${daysBetween(b.startDate) + 1}일째</span>`;
+    const badge = idle >= 30 ? `<span class="badge stale">${idle}일째 쉬는 중</span>` : '';
+    const started = dateKind(b.startDate) === 'unknown' ? '시작한 날 모름'
+      : dateKind(b.startDate) === 'none' ? '' : `${fmtBookDate(b.startDate)} 시작`;
     return `<a class="book-card" href="#book-${b.id}">
       ${coverHTML(b)}
       <div class="info">
         <h3>${esc(b.title)}</h3>
         <div class="author">${esc(b.author)}</div>
-        <div class="meta">${fmtDate(b.startDate)} 시작 ${badge}</div>
+        ${started || badge ? `<div class="meta">${started} ${badge}</div>` : ''}
         ${memo ? `<div class="last"><span><b>${relDays(memo.date)}</b>${esc(memo.text)}</span></div>`
                : `<div class="last"><b>아직 남긴 생각이 없어요</b></div>`}
       </div>
@@ -249,7 +278,7 @@ function viewHome(_, app) {
       ${shelf(want, (b) => `${esc(b.title)}`)}` : ''}
 
     <div class="section-title">다 읽은 책 <span class="count">${done.length}권</span></div>
-    ${done.length ? shelf(done, (b) => `${b.review ? `<div class="stars-mini">${'★'.repeat(b.review.rating || 0)}</div>` : ''}${fmtShort(b.endDate)}`)
+    ${done.length ? shelf(done, (b) => `${b.review ? `<div class="stars-mini">${'★'.repeat(b.review.rating || 0)}</div>` : ''}${fmtBookDate(b.endDate, true)}`)
       : `<div class="panel empty">완독한 책이 여기에 꽂혀요.</div>`}
 
     <button class="fab" onclick="go('add')" aria-label="책 추가">+</button>
@@ -277,7 +306,9 @@ function viewBook(m, app) {
   if (!b) return go('home', true);
   setBackground('book');
   const memos = [...b.memos].sort((x, y) => (y.date + y.id).localeCompare(x.date + x.id));
-  const span = b.startDate ? (daysBetween(b.startDate, b.endDate || today()) + 1) + '일' : '—';
+  // 다 읽은 책이고 두 날짜가 정확할 때만 걸린 기간을 보여 준다
+  const span = b.status === 'done' && dateKind(b.startDate) === 'day' && dateKind(b.endDate) === 'day'
+    ? (daysBetween(b.startDate, b.endDate) + 1) + '일' : '';
 
   let actions = '';
   if (b.status === 'reading') actions = `
@@ -301,10 +332,10 @@ function viewBook(m, app) {
           <span class="status-chip status-${b.status}">${STATUS_LABEL[b.status]}</span>
         </div>
       </div>
-      <div class="dates">
-        <div><div class="k">시작한 날</div><div class="v">${fmtShort(b.startDate)}</div></div>
-        <div><div class="k">다 읽은 날</div><div class="v">${fmtShort(b.endDate)}</div></div>
-        <div><div class="k">함께한 시간</div><div class="v">${span}</div></div>
+      <div class="dates${span ? '' : ' two'}">
+        <div><div class="k">시작한 날</div><div class="v">${fmtBookDate(b.startDate, true)}</div></div>
+        <div><div class="k">다 읽은 날</div><div class="v">${fmtBookDate(b.endDate, true)}</div></div>
+        ${span ? `<div><div class="k">다 읽는 데</div><div class="v">${span}</div></div>` : ''}
       </div>
       <div class="actions">${actions}</div>
     </div>
@@ -332,7 +363,7 @@ function viewBook(m, app) {
 window.startBook = (id) => {
   const b = bookById(id);
   b.status = 'reading';
-  if (!b.startDate) b.startDate = today();
+  if (dateKind(b.startDate) === 'none') b.startDate = today();
   save(); toast('읽기 시작! 오늘 날짜로 기록했어요'); render();
 };
 window.finishBook = (id) => {
@@ -395,7 +426,7 @@ function viewReview(m, app) {
   app.innerHTML = `
     ${topbar({ backTo: 'book-' + b.id })}
     <div class="form-title">독후감</div>
-    <div class="form-sub">《${esc(b.title)}》 · ${fmtShort(b.startDate)} ~ ${fmtShort(b.endDate)}</div>
+    <div class="form-sub">《${esc(b.title)}》 · ${fmtBookDate(b.startDate, true)} ~ ${fmtBookDate(b.endDate, true)}</div>
     <div class="panel">
       <div class="field"><label>별점 (선택)</label>
         <div class="star-input" id="stars">${[1, 2, 3, 4, 5].map((i) => `<button data-v="${i}" aria-label="${i}점">★</button>`).join('')}</div></div>
@@ -447,10 +478,8 @@ function bookForm(app, id) {
       <div class="field"><label>지은이</label><input class="input" id="f-author" value="${esc(d.author)}" placeholder="지은이"></div>
       <div class="field"><label>상태</label>
         <div class="seg" id="f-status">${Object.entries(STATUS_LABEL).map(([k, v]) => `<button data-v="${k}">${v}</button>`).join('')}</div></div>
-      <div class="row">
-        <div class="field"><label>시작한 날</label><input class="input" type="date" id="f-start" value="${d.startDate || ''}"></div>
-        <div class="field" id="end-wrap"><label>다 읽은 날</label><input class="input" type="date" id="f-end" value="${d.endDate || ''}"></div>
-      </div>
+      ${fuzzyField('start', '시작한 날', d.startDate)}
+      ${fuzzyField('end', '다 읽은 날', d.endDate)}
       <div class="actions"><button class="btn rose" id="ok">${b ? '저장하기' : '책장에 꽂기'}</button></div>
       ${b ? `<div class="actions"><button class="btn danger" id="del">이 책 지우기</button></div>` : ''}
     </div>`;
@@ -460,15 +489,16 @@ function bookForm(app, id) {
   };
   const paintStatus = () => {
     [...$('#f-status').children].forEach((el) => el.classList.toggle('on', el.dataset.v === status));
-    $('#end-wrap').style.visibility = status === 'done' ? 'visible' : 'hidden';
+    $('#fz-start').hidden = status === 'want';
+    $('#fz-end').hidden = status !== 'done';
   };
+  bindFuzzy($('#fz-start')); bindFuzzy($('#fz-end'));
   paintCover(); paintStatus();
   $('#f-title').oninput = paintCover;
   $('#f-status').onclick = (e) => {
     const v = e.target.closest('button')?.dataset.v;
     if (!v) return;
     status = v; paintStatus();
-    if (v === 'done' && !$('#f-end').value) $('#f-end').value = today();
   };
   $('#f-cover').onchange = async (e) => {
     const f = e.target.files[0];
@@ -482,8 +512,8 @@ function bookForm(app, id) {
     if (!title) return toast('책 제목을 적어 주세요');
     const data = {
       title, author: $('#f-author').value.trim(), cover, status,
-      startDate: $('#f-start').value || (status === 'want' ? '' : today()),
-      endDate: status === 'done' ? ($('#f-end').value || today()) : '',
+      startDate: status === 'want' ? '' : readFuzzy($('#fz-start')),
+      endDate: status === 'done' ? readFuzzy($('#fz-end')) : '',
     };
     if (b) {
       Object.assign(b, data);
@@ -500,6 +530,47 @@ function bookForm(app, id) {
     state.books = state.books.filter((x) => x !== b);
     save(); toast('지웠어요'); go('home', true);
   };
+}
+
+// 날짜 입력: 날짜 / 몇 월쯤 / 몇 년쯤 / 모름
+const FZ_MODES = [['day', '날짜'], ['month', '몇 월쯤'], ['year', '몇 년쯤'], ['unknown', '모름']];
+function fuzzyField(key, label, value) {
+  const k = dateKind(value);
+  const mode = k === 'none' ? 'day' : k;
+  const [y, m] = (value || '').split('-');
+  const nowY = new Date().getFullYear();
+  const yearOpts = (sel) => Array.from({ length: 60 }, (_, i) => nowY - i)
+    .map((v) => `<option value="${v}" ${+sel === v ? 'selected' : ''}>${v === nowY ? '올해' : `${v}년`}</option>`).join('');
+  const monthOpts = (sel) => Array.from({ length: 12 }, (_, i) => i + 1)
+    .map((v) => `<option value="${String(v).padStart(2, '0')}" ${+sel === v ? 'selected' : ''}>${v}월</option>`).join('');
+  return `<div class="field fz" id="fz-${key}" data-mode="${mode}">
+    <label>${label}</label>
+    <div class="seg seg-sm">${FZ_MODES.map(([v, t]) => `<button type="button" data-m="${v}">${t}</button>`).join('')}</div>
+    <div class="fz-in fz-day"><input class="input" type="date" value="${k === 'day' ? value : today()}"></div>
+    <div class="fz-in fz-month row"><select class="input fz-y">${yearOpts(y || nowY)}</select>
+      <select class="input fz-m">${monthOpts(k === 'month' ? m : new Date().getMonth() + 1)}</select></div>
+    <div class="fz-in fz-year"><select class="input fz-y">${yearOpts(y || nowY)}</select></div>
+    <div class="fz-in fz-unknown hint">언제인지 몰라도 괜찮아요. 나중에 생각나면 고칠 수 있어요.</div>
+  </div>`;
+}
+function bindFuzzy(el) {
+  const paint = () => {
+    el.querySelectorAll('.seg button').forEach((b) => b.classList.toggle('on', b.dataset.m === el.dataset.mode));
+    el.querySelectorAll('.fz-in').forEach((d) => { d.hidden = !d.classList.contains('fz-' + el.dataset.mode); });
+  };
+  el.querySelector('.seg').onclick = (e) => {
+    const m = e.target.closest('button')?.dataset.m;
+    if (m) { el.dataset.mode = m; paint(); }
+  };
+  paint();
+}
+function readFuzzy(el) {
+  switch (el.dataset.mode) {
+    case 'day': return el.querySelector('.fz-day input').value || today();
+    case 'month': return `${el.querySelector('.fz-month .fz-y').value}-${el.querySelector('.fz-month .fz-m').value}`;
+    case 'year': return el.querySelector('.fz-year .fz-y').value;
+    default: return '?';
+  }
 }
 
 function resizeImage(file, maxW, quality) {
@@ -660,8 +731,8 @@ function sampleData() {
       review: { rating: 5, date: daysAgo(39), text: '행복과 불행이 한 몸이라는 걸 이렇게 담담하게 보여주는 소설이라니.\n다 읽고 나서 한동안 내 주변 사람들을 다르게 보게 됐다. 몇 년 뒤에 다시 읽고 싶다.' } }),
     b({ title: '데미안', author: '헤르만 헤세', status: 'done', startDate: daysAgo(200), endDate: daysAgo(150), tint: COVER_TINTS[1],
       review: { rating: 4, date: daysAgo(150), text: '새는 알에서 나오려고 투쟁한다. 20대에 읽었을 때와 전혀 다르게 읽혔다.' } }),
-    b({ title: '불편한 편의점', author: '김호연', status: 'done', startDate: daysAgo(300), endDate: daysAgo(280), tint: COVER_TINTS[5] }),
-    b({ title: '총 균 쇠', author: '재레드 다이아몬드', status: 'paused', startDate: daysAgo(250), tint: COVER_TINTS[6] }),
+    b({ title: '불편한 편의점', author: '김호연', status: 'done', startDate: '?', endDate: String(new Date().getFullYear()), createdAt: daysAgo(280), tint: COVER_TINTS[5] }),
+    b({ title: '총 균 쇠', author: '재레드 다이아몬드', status: 'paused', startDate: daysAgo(250).slice(0, 7), createdAt: daysAgo(250), tint: COVER_TINTS[6] }),
     b({ title: '물고기는 존재하지 않는다', author: '룰루 밀러', status: 'want', startDate: '', tint: COVER_TINTS[1] }),
     b({ title: '이처럼 사소한 것들', author: '클레어 키건', status: 'want', startDate: '', tint: COVER_TINTS[0] }),
   ];

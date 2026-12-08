@@ -255,3 +255,13 @@ input.input[type=date] { padding-left: 10px; padding-right: 8px; min-width: 0; }
 .sample-note { display: flex; flex-direction: column; gap: 10px; font-size: 14px; padding: 14px 16px; }
 .sample-note b { font-weight: 700; }
 .sample-note .btn { align-self: flex-start; }
+
+/* 날짜 입력 (정확한 날짜 / 몇 월쯤 / 몇 년쯤 / 모름) */
+.fz .seg-sm { margin-bottom: 8px; }
+.fz .seg-sm button { padding: 5px 11px; font-size: 13px; }
+.fz-in[hidden], .fz[hidden] { display: none !important; }
+.fz-unknown { margin: 2px 2px 0; }
+select.input { appearance: none; -webkit-appearance: none; padding-right: 32px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--ink-soft) 50%), linear-gradient(135deg, var(--ink-soft) 50%, transparent 50%);
+  background-position: calc(100% - 18px) 52%, calc(100% - 13px) 52%; background-size: 5px 5px; background-repeat: no-repeat; }
+.dates.two { grid-template-columns: 1fr 1fr; }
