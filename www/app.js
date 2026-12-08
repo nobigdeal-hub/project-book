@@ -237,6 +237,7 @@ function viewHome(_, app) {
         <div>지금 보이는 책들은 둘러보기용 <b>예시</b>예요.<br>마음껏 눌러보고, 직접 쓸 준비가 되면 지워 주세요.</div>
         <button class="btn small" onclick="startFresh()">예시 지우고 시작하기</button>
       </div>` : ''}
+    ${backupReminder()}
     <div class="section-title">지금 읽고 있는 책 <span class="count">${reading.length}권</span></div>
     ${reading.length ? reading.map(readingCard).join('')
       : `<div class="panel empty">읽고 있는 책이 없어요.<br>아래 + 버튼으로 책을 추가해 보세요.</div>`}
@@ -253,6 +254,19 @@ function viewHome(_, app) {
 
     <button class="fab" onclick="go('add')" aria-label="책 추가">+</button>
   `;
+}
+
+// 책이 있는데 한 달 넘게 백업하지 않았으면 홈에서 살짝 알려 준다
+function backupReminder() {
+  if (state.isSample || !state.books.length) return '';
+  const firstDay = state.books.map((b) => b.createdAt).filter(Boolean).sort()[0];
+  const since = state.lastBackup || firstDay;
+  const days = daysBetween(since);
+  if (days < 30) return '';
+  return `<div class="panel sample-note">
+    <div>${state.lastBackup ? `마지막 백업이 <b>${days}일 전</b>이에요.` : '아직 백업한 적이 없어요.'} 기록을 지키려면 가끔 백업해 두세요.</div>
+    <button class="btn small" onclick="exportBackup()">지금 백업하기</button>
+  </div>`;
 }
 
 // ---------------------------------------------------------------- book detail
@@ -528,11 +542,13 @@ function viewSettings(_, app) {
 
       <div class="section-title">기록 지키기</div>
       <div class="panel">
-        <div style="font-size:14px;margin-bottom:12px">기록은 이 폰 안에만 저장돼요. 가끔 백업 파일을 만들어 구글 드라이브 같은 곳에 보관해 두세요.</div>
+        <div style="font-size:14px;margin-bottom:12px">기록은 이 폰 안에만 저장돼요. <b>백업하기</b>를 누르면 공유 창이 열려요. 구글 드라이브나 카카오톡 ‘나에게’로 보내 두세요.</div>
+        <div class="hint" style="margin:-4px 0 12px">마지막 백업: ${state.lastBackup ? `${fmtDate(state.lastBackup)} (${relDays(state.lastBackup)})` : '아직 없어요'}</div>
         <div class="actions" style="margin-top:0">
-          <button class="btn" id="export">백업 파일 만들기</button>
-          <label class="btn light" style="text-align:center">백업 불러오기<input type="file" accept="application/json,.json" id="import" hidden></label>
+          <button class="btn" id="export">백업하기</button>
+          <label class="btn light" style="text-align:center">백업 불러오기<input type="file" accept=".txt,.json,text/plain,application/json" id="import" hidden></label>
         </div>
+        <div class="hint">불러올 때는 드라이브 등에 보관한 백업 파일을 고르면 돼요.</div>
       </div>
 
       <div class="section-title">처음으로</div>
@@ -570,7 +586,7 @@ function viewSettings(_, app) {
       state.backgrounds[screen] = key;
       save(); toast('배경으로 설정했어요'); paint();
     };
-    $('#export').onclick = exportBackup;
+    $('#export').onclick = async () => { await exportBackup(); paint(); };
     $('#import').onchange = importBackup;
     $('#wipe').onclick = async () => {
       if (!(await ask('모든 책과 기록을 지울까요? 되돌릴 수 없어요.'))) return;
@@ -581,15 +597,34 @@ function viewSettings(_, app) {
   paint();
 }
 
-function exportBackup() {
-  const blob = new Blob([JSON.stringify(state, null, 1)], { type: 'application/json' });
+// 백업: 폰의 공유 창을 띄워 구글 드라이브, 카카오톡 '나에게' 등으로 바로 보관한다.
+// 공유를 지원하지 않는 브라우저에서는 다운로드 폴더에 파일로 저장한다.
+// (안드로이드 공유는 .json 파일을 받지 않아서 내용은 JSON 그대로, 이름만 .txt 로 만든다)
+window.exportBackup = async () => {
+  const name = `projectbook-backup-${today()}.txt`;
+  const text = JSON.stringify({ ...state, backupDate: today() }, null, 1);
+  const file = new File([text], name, { type: 'text/plain' });
+  const done = () => {
+    state.lastBackup = today(); save();
+    if (location.hash.slice(1) === 'home' || !location.hash) render();
+  };
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: 'Project Book 백업' });
+      done(); toast('백업을 보냈어요');
+      return;
+    } catch (err) {
+      if (err.name === 'AbortError') return toast('백업을 그만뒀어요');
+      console.warn('share failed, falling back to download', err);
+    }
+  }
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `projectbook-backup-${today()}.json`;
+  a.href = URL.createObjectURL(file);
+  a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  toast('백업 파일을 만들었어요');
-}
+  done(); toast('다운로드 폴더에 백업 파일을 저장했어요');
+};
 async function importBackup(e) {
   const f = e.target.files[0];
   if (!f) return;
