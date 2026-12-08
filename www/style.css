@@ -250,3 +250,8 @@ textarea.input.handwrite { font-family: var(--hand); font-size: 24px; line-heigh
 }
 .dialog p { margin: 0 0 8px; font-size: 16px; line-height: 1.6; }
 input.input[type=date] { padding-left: 10px; padding-right: 8px; min-width: 0; }
+
+/* 예시 안내 */
+.sample-note { display: flex; flex-direction: column; gap: 10px; font-size: 14px; padding: 14px 16px; }
+.sample-note b { font-weight: 700; }
+.sample-note .btn { align-self: flex-start; }

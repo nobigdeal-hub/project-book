@@ -233,6 +233,10 @@ function viewHome(_, app) {
     ${topbar({ title: 'Project Book', sub: `읽는 중 ${reading.length}권 · 올해 완독 ${doneThisYear}권`,
       right: `<button class="icon-btn" onclick="go('prefs')" aria-label="설정">${ICONS.gear}</button>` })}
 
+    ${state.isSample ? `<div class="panel sample-note">
+        <div>지금 보이는 책들은 둘러보기용 <b>예시</b>예요.<br>마음껏 눌러보고, 직접 쓸 준비가 되면 지워 주세요.</div>
+        <button class="btn small" onclick="startFresh()">예시 지우고 시작하기</button>
+      </div>` : ''}
     <div class="section-title">지금 읽고 있는 책 <span class="count">${reading.length}권</span></div>
     ${reading.length ? reading.map(readingCard).join('')
       : `<div class="panel empty">읽고 있는 책이 없어요.<br>아래 + 버튼으로 책을 추가해 보세요.</div>`}
@@ -533,7 +537,7 @@ function viewSettings(_, app) {
 
       <div class="section-title">처음으로</div>
       <div class="panel">
-        <div style="font-size:14px;margin-bottom:12px">지금 보이는 책들은 맛보기용 예시예요. 직접 쓰기 시작할 때 지워 주세요.</div>
+        <div style="font-size:14px;margin-bottom:12px">책과 기록, 배경 설정을 모두 지우고 처음 상태로 돌아가요.</div>
         <button class="btn danger" id="wipe" style="width:100%">모든 기록 지우기</button>
       </div>
       <div class="hint" style="text-align:center">Project Book · 시안 v0.3</div>`;
@@ -570,7 +574,7 @@ function viewSettings(_, app) {
     $('#import').onchange = importBackup;
     $('#wipe').onclick = async () => {
       if (!(await ask('모든 책과 기록을 지울까요? 되돌릴 수 없어요.'))) return;
-      state = { version: 1, books: [], backgrounds: { ...DEFAULT_BG }, customBgs: {} };
+      state = { version: 1, isSample: false, books: [], backgrounds: { ...DEFAULT_BG }, customBgs: {} };
       save(); toast('깨끗해졌어요'); go('home', true);
     };
   };
@@ -593,7 +597,7 @@ async function importBackup(e) {
     const data = JSON.parse(await f.text());
     if (!Array.isArray(data.books)) throw new Error('bad file');
     if (!(await ask(`책 ${data.books.length}권이 든 백업이에요. 지금 기록을 이걸로 바꿀까요?`, '불러오기'))) return;
-    state = normalizeBackgrounds({ ...data });
+    state = normalizeBackgrounds({ ...data, isSample: false });
     save(); toast('백업을 불러왔어요'); go('home', true);
   } catch (err) {
     toast('백업 파일을 읽지 못했어요');
@@ -626,11 +630,23 @@ function sampleData() {
     b({ title: '물고기는 존재하지 않는다', author: '룰루 밀러', status: 'want', startDate: '', tint: COVER_TINTS[1] }),
     b({ title: '이처럼 사소한 것들', author: '클레어 키건', status: 'want', startDate: '', tint: COVER_TINTS[0] }),
   ];
-  return { version: 1, books, backgrounds: { ...DEFAULT_BG }, customBgs: {} };
+  return { version: 1, isSample: true, books, backgrounds: { ...DEFAULT_BG }, customBgs: {} };
 }
+
+window.startFresh = async () => {
+  if (!(await ask('예시 책을 모두 지우고 빈 책장에서 시작할까요?', '시작하기'))) return;
+  state = { version: 1, isSample: false, books: [], backgrounds: state.backgrounds, customBgs: state.customBgs };
+  save(); toast('빈 책장이 준비됐어요'); render();
+};
 
 // ---------------------------------------------------------------- start
 window.go = go;
 state = load();
 if (!hasSaved()) save();
 render();
+
+// 웹앱: 오프라인에서도 열리게 하고, 브라우저가 기록을 함부로 지우지 않도록 요청
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+try { navigator.storage?.persist?.(); } catch (e) { /* 지원하지 않는 브라우저 */ }
