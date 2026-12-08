@@ -6,14 +6,28 @@
 // ---------------------------------------------------------------- storage
 const STORE_KEY = 'projectbook.v1';
 const BG_PRESETS = [
-  { id: 'paper', name: '무지' }, { id: 'spring', name: '안개' }, { id: 'forest', name: '먹' }, { id: 'sea', name: '비' },
-  { id: 'sunset', name: '연필' }, { id: 'lavender', name: '구름' }, { id: 'autumn', name: '재' },
+  { id: 'plain', name: '무지' }, { id: 'fog', name: '안개' }, { id: 'ink', name: '먹' }, { id: 'rain', name: '비' },
+  { id: 'pencil', name: '연필' }, { id: 'cloud', name: '구름' }, { id: 'ash', name: '재' },
 ];
 const SCREENS = [
   { id: 'home', name: '홈' }, { id: 'book', name: '책 상세' },
   { id: 'memo', name: '생각 쓰기' }, { id: 'review', name: '독후감' }, { id: 'form', name: '책 등록' },
 ];
-const DEFAULT_BG = { home: 'spring', book: 'lavender', memo: 'forest', review: 'sunset', form: 'sea' };
+const DEFAULT_BG = { home: 'fog', book: 'ink', memo: 'rain', review: 'cloud', form: 'pencil' };
+// 예전 시안의 배경 이름 → 지금 이름
+const OLD_BG = { paper: 'plain', spring: 'fog', forest: 'ink', sea: 'rain', sunset: 'pencil', lavender: 'cloud', autumn: 'ash' };
+
+function normalizeBackgrounds(s) {
+  s.customBgs = s.customBgs || {};
+  const bgs = Object.assign({}, DEFAULT_BG, s.backgrounds);
+  for (const k in bgs) {
+    const v = OLD_BG[bgs[k]] || bgs[k];
+    const known = BG_PRESETS.some((p) => p.id === v) || s.customBgs[v];
+    bgs[k] = known ? v : DEFAULT_BG[k];
+  }
+  s.backgrounds = bgs;
+  return s;
+}
 const COVER_TINTS = ['#e9c4c0', '#c9dbc4', '#c3d4e4', '#ecd2b0', '#d8cbe6', '#e4d7b8', '#bfd9d6'];
 
 let state; // 시작할 때 load()로 채움
@@ -22,10 +36,7 @@ function load() {
   try {
     const raw = localStorage.getItem(STORE_KEY);
     if (raw) {
-      const s = JSON.parse(raw);
-      s.backgrounds = Object.assign({}, DEFAULT_BG, s.backgrounds);
-      s.customBgs = s.customBgs || {};
-      return s;
+      return normalizeBackgrounds(JSON.parse(raw));
     }
   } catch (e) { console.error(e); }
   return sampleData();
@@ -525,7 +536,7 @@ function viewSettings(_, app) {
         <div style="font-size:14px;margin-bottom:12px">지금 보이는 책들은 맛보기용 예시예요. 직접 쓰기 시작할 때 지워 주세요.</div>
         <button class="btn danger" id="wipe" style="width:100%">모든 기록 지우기</button>
       </div>
-      <div class="hint" style="text-align:center">Project Book · 시안 v0.2</div>`;
+      <div class="hint" style="text-align:center">Project Book · 시안 v0.3</div>`;
 
     $('#tabs').onclick = (e) => {
       const v = e.target.closest('button')?.dataset.v;
@@ -582,7 +593,7 @@ async function importBackup(e) {
     const data = JSON.parse(await f.text());
     if (!Array.isArray(data.books)) throw new Error('bad file');
     if (!(await ask(`책 ${data.books.length}권이 든 백업이에요. 지금 기록을 이걸로 바꿀까요?`, '불러오기'))) return;
-    state = { ...data, backgrounds: { ...DEFAULT_BG, ...data.backgrounds }, customBgs: data.customBgs || {} };
+    state = normalizeBackgrounds({ ...data });
     save(); toast('백업을 불러왔어요'); go('home', true);
   } catch (err) {
     toast('백업 파일을 읽지 못했어요');
