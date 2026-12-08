@@ -659,7 +659,7 @@ function searchBoxHTML() {
   return `<div class="field" id="search-box">
     <label>책 검색</label>
     <form class="search-row" id="search-form">
-      <input class="input" id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="제목이나 지은이 (예: 켄 피셔)">
+      <input class="input" id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="제목이나 지은이 (예: 노인과 바다)">
       <button class="btn small" type="submit">검색</button>
     </form>
     <div id="results"></div>
