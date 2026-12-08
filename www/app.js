@@ -156,13 +156,20 @@ function latestMemo(b) {
   return [...b.memos].sort((x, y) => (y.date + y.id).localeCompare(x.date + x.id))[0];
 }
 
+// 그림 주소를 CSS 안에 넣어도 안전하게 (사진 data: 주소나 https 주소만)
+function safeUrl(u) {
+  u = String(u || '');
+  if (!/^(data:image\/|https:\/\/)/.test(u)) return '';
+  return u.replace(/['"()\\\s<>]/g, (c) => '%' + c.charCodeAt(0).toString(16).padStart(2, '0'));
+}
+
 function isDarkColor(hex) {
   const n = parseInt(hex.slice(1), 16);
   const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
   return lum < 0.55;
 }
 function coverHTML(b, cls = '') {
-  if (b.cover) return `<div class="cover ${cls}" style="background-image:url('${b.cover}')"></div>`;
+  if (b.cover) return `<div class="cover ${cls}" style="background-image:url('${safeUrl(b.cover)}')"></div>`;
   const tint = /^#[0-9a-f]{6}$/i.test(b.tint || '') ? b.tint : COVER_TINTS[0];
   const shape = COVER_STYLES.some(([k]) => k === b.coverStyle) ? b.coverStyle : 'plain';
   return `<div class="cover generated cv-${shape} ${isDarkColor(tint) ? 'dark' : ''} ${cls}" style="--tint:${tint}"><span>${esc(b.title)}</span></div>`;
@@ -476,6 +483,7 @@ function bookForm(app, id) {
     ${topbar({ backTo: b ? 'book-' + b.id : 'home' })}
     <div class="form-title">${b ? '책 정보 고치기' : '새 책 꽂기'}</div>
     <div class="panel">
+      ${searchBoxHTML()}
       <div class="field cover-pick">
         <div id="cover-prev"></div>
         <div>
@@ -537,6 +545,14 @@ function bookForm(app, id) {
     cover = await resizeImage(f, 360, 0.8); paintCover();
   };
   $('#rm-cover').onclick = () => { cover = null; paintCover(); };
+  bindSearch((pick) => {
+    $('#f-title').value = pick.title;
+    $('#f-author').value = pick.author;
+    paintCover();
+    if (pick.thumb) {
+      coverFromUrl(pick.thumb).then((c) => { if (c) { cover = c; paintCover(); } });
+    }
+  });
 
   $('#ok').onclick = () => {
     const title = $('#f-title').value.trim();
@@ -603,6 +619,99 @@ function readFuzzy(el) {
   }
 }
 
+// ---------------------------------------------------------------- 책 검색 (카카오)
+const KAKAO_KEY = 'projectbook.kakaoKey';
+function getKakaoKey() { try { return localStorage.getItem(KAKAO_KEY) || ''; } catch (e) { return ''; } }
+function setKakaoKey(k) { try { if (k) localStorage.setItem(KAKAO_KEY, k); else localStorage.removeItem(KAKAO_KEY); } catch (e) { /* */ } }
+
+async function searchBooks(query, key = getKakaoKey()) {
+  const url = 'https://dapi.kakao.com/v3/search/book?size=20&query=' + encodeURIComponent(query);
+  let res;
+  try {
+    res = await fetch(url, { headers: { Authorization: 'KakaoAK ' + key } });
+  } catch (e) {
+    throw new Error('검색 서버에 연결하지 못했어요. 인터넷을 확인해 주세요');
+  }
+  if (res.status === 401) throw new Error('키가 맞지 않아요. REST API 키를 다시 확인해 주세요');
+  if (!res.ok) {
+    let msg = '';
+    try { msg = (await res.json()).message || ''; } catch (e) { /* */ }
+    throw new Error(`검색이 안 돼요 (${res.status}) ${msg}`.trim());
+  }
+  const data = await res.json();
+  return (data.documents || []).map((d) => ({
+    title: String(d.title || '').trim(),
+    author: (d.authors || []).join(', '),
+    publisher: String(d.publisher || ''),
+    year: String(d.datetime || '').slice(0, 4),
+    thumb: String(d.thumbnail || '').replace(/^http:/, 'https:'),
+  })).filter((d) => d.title);
+}
+
+function searchBoxHTML() {
+  if (!getKakaoKey()) {
+    return `<div class="hint search-hint">제목을 다 치기 번거롭다면 <a href="#prefs">설정 → 책 검색</a>에서 카카오 키를 넣어 보세요. 검색해서 고를 수 있어요.</div>`;
+  }
+  return `<div class="field" id="search-box">
+    <label>책 검색</label>
+    <form class="search-row" id="search-form">
+      <input class="input" id="q" type="search" enterkeyhint="search" autocomplete="off" placeholder="제목이나 지은이 (예: 켄 피셔)">
+      <button class="btn small" type="submit">검색</button>
+    </form>
+    <div id="results"></div>
+  </div>`;
+}
+
+function bindSearch(onPick) {
+  const form = $('#search-form');
+  if (!form) return;
+  let items = [];
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const q = $('#q').value.trim();
+    if (!q) return;
+    $('#q').blur();
+    $('#results').innerHTML = '<div class="hint">찾는 중…</div>';
+    try {
+      items = await searchBooks(q);
+      $('#results').innerHTML = items.length
+        ? `<div class="results">${items.map((it, i) => `<button type="button" class="result" data-i="${i}">
+            ${/^https:\/\//.test(it.thumb) ? `<img src="${esc(it.thumb)}" alt="" loading="lazy">` : '<span class="noimg"></span>'}
+            <span class="r-info"><b>${esc(it.title)}</b>
+              <span>${esc([it.author, it.publisher, it.year].filter(Boolean).join(' · '))}</span></span>
+          </button>`).join('')}</div>`
+        : '<div class="hint">찾는 책이 없어요. 다른 말로 검색해 보세요.</div>';
+    } catch (err) {
+      $('#results').innerHTML = `<div class="hint">${esc(err.message)}</div>`;
+    }
+  };
+  $('#results').onclick = (e) => {
+    const i = e.target.closest('.result')?.dataset.i;
+    if (i === undefined) return;
+    const it = items[+i];
+    $('#results').innerHTML = '';
+    $('#q').value = '';
+    onPick(it);
+    toast('책 정보를 채웠어요');
+  };
+}
+
+// 검색한 표지 그림을 폰에 저장해 두기 (그림 서버가 막으면 주소만 기억)
+async function coverFromUrl(url) {
+  if (!/^https:\/\//.test(url)) return null;
+  const bigger = url.replace(/\/R\d+x\d+/, '/R360x520');
+  for (const u of [bigger, url]) {
+    try {
+      const res = await fetch(u, { mode: 'cors' });
+      if (!res.ok) continue;
+      const blob = await res.blob();
+      if (!blob.type.startsWith('image/')) continue;
+      return await resizeImage(blob, 360, 0.82);
+    } catch (e) { /* 다음 방법으로 */ }
+  }
+  return url;
+}
+
 function resizeImage(file, maxW, quality) {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -641,6 +750,16 @@ function viewSettings(_, app) {
         <div class="hint">내 사진을 꾹 누르면 지울 수 있어요. 글씨가 잘 보이도록 화면 위에 반투명 종이가 덮여요.</div>
       </div>
 
+      <div class="section-title">책 검색</div>
+      <div class="panel">
+        <div style="font-size:14px;margin-bottom:12px">책을 등록할 때 제목을 다 치지 않고 <b>검색해서 고를 수</b> 있어요. 카카오에서 받은 <b>REST API 키</b>를 넣어 주세요.</div>
+        <div class="search-row">
+          <input class="input" id="kakao-key" type="password" autocomplete="off" spellcheck="false" placeholder="REST API 키 붙여넣기" value="${esc(getKakaoKey())}">
+          <button class="btn small" id="kakao-save">저장</button>
+        </div>
+        <div class="hint">${getKakaoKey() ? '키가 저장돼 있어요. ' : ''}키는 이 폰(이 브라우저)에만 저장되고, 백업 파일에는 들어가지 않아요.</div>
+      </div>
+
       <div class="section-title">기록 지키기</div>
       <div class="panel">
         <div style="font-size:14px;margin-bottom:12px">기록은 이 폰 안에만 저장돼요. <b>백업하기</b>를 누르면 공유 창이 열려요. 구글 드라이브나 카카오톡 ‘나에게’로 보내 두세요.</div>
@@ -657,7 +776,7 @@ function viewSettings(_, app) {
         <div style="font-size:14px;margin-bottom:12px">책과 기록, 배경 설정을 모두 지우고 처음 상태로 돌아가요.</div>
         <button class="btn danger" id="wipe" style="width:100%">모든 기록 지우기</button>
       </div>
-      <div class="hint" style="text-align:center">Project Book · 시안 v0.3</div>`;
+      <div class="hint" style="text-align:center">Project Book · v0.4</div>`;
 
     $('#tabs').onclick = (e) => {
       const v = e.target.closest('button')?.dataset.v;
@@ -688,6 +807,18 @@ function viewSettings(_, app) {
       save(); toast('배경으로 설정했어요'); paint();
     };
     $('#export').onclick = async () => { await exportBackup(); paint(); };
+    $('#kakao-save').onclick = async () => {
+      const key = $('#kakao-key').value.trim();
+      if (!key) { setKakaoKey(''); toast('키를 지웠어요'); return paint(); }
+      $('#kakao-save').disabled = true;
+      try {
+        await searchBooks('책', key);
+        setKakaoKey(key); toast('확인했어요! 이제 책을 검색할 수 있어요'); paint();
+      } catch (err) {
+        toast(err.message);
+        $('#kakao-save').disabled = false;
+      }
+    };
     $('#import').onchange = importBackup;
     $('#wipe').onclick = async () => {
       if (!(await ask('모든 책과 기록을 지울까요? 되돌릴 수 없어요.'))) return;
