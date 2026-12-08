@@ -1035,7 +1035,7 @@ function syncPanelHTML() {
       <div class="hint" style="margin:8px 0 12px" id="sync-status">${esc(syncStatusText())}</div>
       <div class="actions" style="margin-top:0">
         <button class="btn light" id="sync-copy">코드 복사</button>
-        <button class="btn" id="sync-now">지금 연동하기</button>
+        <button class="btn" id="sync-now">연동 새로고침</button>
       </div>
       <div class="hint">이 코드가 곧 열쇠예요. <b>내 기기에만</b> 넣고 다른 사람에게는 알려 주지 마세요.</div>
       <button class="btn light" id="sync-stop" style="width:100%;margin-top:12px">이 기기 연동 끊기</button>
@@ -1066,7 +1066,7 @@ function bindSyncPanel(paint) {
   const now = $('#sync-now');
   if (now) now.onclick = async () => {
     now.disabled = true; now.textContent = '연동하는 중…';
-    try { await runSync({ quiet: false }); toast('연동했어요'); } catch (e) { /* */ }
+    try { await runSync({ quiet: false }); toast('최신 기록으로 맞췄어요'); } catch (e) { /* */ }
     paint();
   };
   const stop = $('#sync-stop');
