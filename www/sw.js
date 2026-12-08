@@ -3,7 +3,7 @@
  * - 그림·글꼴은 한 번 받으면 저장해 두고 계속 쓴다.
  * 앱 파일을 바꿀 때는 VERSION 을 올린다.
  */
-const VERSION = 'v17';
+const VERSION = 'v18';
 const CACHE = 'projectbook-' + VERSION;
 const SHELL = [
   './', 'index.html', 'style.css', 'app.js', 'config.js', 'manifest.webmanifest', 'fonts/fonts.css',

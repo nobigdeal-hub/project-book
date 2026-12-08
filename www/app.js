@@ -361,9 +361,10 @@ function spineHTML(b) {
   const color = spineColors[b.id] || (/^#[0-9a-f]{6}$/i.test(b.tint || '') ? b.tint : COVER_TINTS[h % COVER_TINTS.length]);
   const dark = isDarkColor(color);
   const stars = b.status === 'done' && b.review?.rating ? `<i class="sp-star">${'★'.repeat(b.review.rating)}</i>` : '';
+  const ribbon = b.status === 'reading' ? '<i class="sp-ribbon"></i>' : ''; // 읽는 중인 책은 위로 가름끈이 삐져나온다
   return `<a class="spine ${dark ? 'dark' : ''}" href="#book-${b.id}" data-id="${b.id}"
       style="--h:${height}px;--w:${width}px;--c:${color}" title="${esc(b.title)}">
-      <span class="sp-title">${esc(b.title)}</span>${stars}</a>`;
+      ${ribbon}<span class="sp-title">${esc(b.title)}</span>${stars}</a>`;
 }
 function faceHTML(b) {
   return `<a class="face" href="#book-${b.id}">${coverHTML(b, 'shelf-cover')}</a>`;
@@ -387,7 +388,7 @@ function viewShelf(_, app) {
   const reading = by('reading').sort((a, b) => lastActivity(b).localeCompare(lastActivity(a)));
   const done = by('done').sort((a, b) => (approxDate(a.endDate) || '').localeCompare(approxDate(b.endDate) || ''));
   const groups = [
-    ['지금 읽는 책', reading, faceHTML],
+    ['지금 읽는 책', reading, spineHTML],
     ['다 읽은 책', done, spineHTML],
     ['잠시 멈춘 책', by('paused'), spineHTML],
     ['읽고 싶은 책', by('want'), spineHTML],
@@ -414,7 +415,7 @@ function viewShelf(_, app) {
     $('.room').classList.toggle('lit', on);
   };
   // 표지가 있는 책은 표지 색으로 책등을 칠한다
-  for (const b of [...done, ...by('paused'), ...by('want')]) {
+  for (const b of state.books) {
     if (!b.cover || spineColors[b.id]) continue;
     coverColor(b.cover).then((c) => {
       if (!c) return;

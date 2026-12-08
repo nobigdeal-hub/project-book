@@ -441,3 +441,8 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 32px;
   background: radial-gradient(ellipse 80% 35% at 50% 0%, transparent 40%, rgba(10, 7, 5, .18) 100%),
               linear-gradient(180deg, transparent 35%, rgba(10, 7, 5, .32));
 }
+.sp-ribbon {
+  position: absolute; top: -13px; left: 58%; width: 6px; height: 17px;
+  background: linear-gradient(90deg, #a8463e, #c9645a);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 82%, 0 100%);
+}
