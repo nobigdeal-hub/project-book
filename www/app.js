@@ -304,7 +304,7 @@ function viewHome(_, app) {
       ${shelf(want, (b) => `${esc(b.title)}`)}` : ''}
 
     <div class="section-title">다 읽은 책 <span class="count">${done.length}권</span></div>
-    ${done.length ? shelf(done, (b) => `${b.review ? `<div class="stars-mini">${'★'.repeat(b.review.rating || 0)}</div>` : ''}${fmtBookDate(b.endDate, true)}`)
+    ${done.length ? shelf(done, (b) => `${b.review ? `<div class="stars-mini">${'★'.repeat(b.review.rating || 0)}</div>` : ''}${esc(b.title)}`)
       : `<div class="panel empty">완독한 책이 여기에 꽂혀요.</div>`}
 
     <button class="fab" onclick="go('add')" aria-label="책 추가">+</button>
