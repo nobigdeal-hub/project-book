@@ -11,7 +11,7 @@ const BG_PRESETS = [
 ];
 const SCREENS = [
   { id: 'home', name: '홈' }, { id: 'book', name: '책 상세' },
-  { id: 'memo', name: '생각 쓰기' }, { id: 'review', name: '독후감' }, { id: 'form', name: '책 등록' },
+  { id: 'memo', name: '생각 쓰기' }, { id: 'review', name: '읽은 후에 남긴 생각' }, { id: 'form', name: '책 등록' },
 ];
 const DEFAULT_BG = { home: 'fog', book: 'ink', memo: 'rain', review: 'cloud', form: 'pencil' };
 // 예전 시안의 배경 이름 → 지금 이름
@@ -448,7 +448,7 @@ function viewBook(m, app) {
       <button class="btn sage" onclick="startBook('${b.id}')">${b.status === 'paused' ? '다시 읽기' : '읽기 시작'}</button>
       ${b.status === 'paused' ? `<button class="btn light" onclick="go('memo-${b.id}')">생각 남기기</button>` : ''}`;
   else if (b.status === 'done') actions = `
-      <button class="btn rose" onclick="go('review-${b.id}')">${b.review ? '독후감 고치기' : '독후감 쓰기'}</button>
+      <button class="btn rose" onclick="go('review-${b.id}')">${b.review ? '읽은 후의 생각 고치기' : '읽은 후의 생각 남기기'}</button>
       <button class="btn light" onclick="go('memo-${b.id}')">생각 더하기</button>`;
 
   app.innerHTML = `
@@ -471,13 +471,13 @@ function viewBook(m, app) {
     </div>
 
     ${b.status === 'done' ? `
-      <div class="section-title">독후감</div>
+      <div class="section-title">읽은 후에 남긴 생각</div>
       ${b.review ? `<div class="panel review-box">
           <div class="stars">${stars(b.review.rating)}</div>
           <div class="text">${esc(b.review.text)}</div>
           <div class="when">${fmtDate(b.review.date)} 씀</div>
         </div>`
-      : `<div class="panel empty">다 읽은 뒤의 생각을 남겨 보세요.<br><br><button class="btn rose small" onclick="go('review-${b.id}')">독후감 쓰기</button></div>`}` : ''}
+      : `<div class="panel empty">다 읽은 뒤의 생각을 남겨 보세요.<br><br><button class="btn rose small" onclick="go('review-${b.id}')">읽은 후의 생각 남기기</button></div>`}` : ''}
 
     <div class="section-title">읽으며 남긴 생각 <span class="count">${memos.length}개</span></div>
     ${memos.length ? `<div class="panel"><div class="timeline">
@@ -555,12 +555,12 @@ function viewReview(m, app) {
 
   app.innerHTML = `
     ${topbar({ backTo: 'book-' + b.id })}
-    <div class="form-title">독후감</div>
+    <div class="form-title">읽은 후에 남긴 생각</div>
     <div class="form-sub">《${esc(b.title)}》 · ${fmtBookDate(b.startDate, true)} ~ ${fmtBookDate(b.endDate, true)}</div>
     <div class="panel">
       <div class="field"><label>별점 (선택)</label>
         <div class="star-input" id="stars">${[1, 2, 3, 4, 5].map((i) => `<button data-v="${i}" aria-label="${i}점">★</button>`).join('')}</div></div>
-      <div class="field"><label>다 읽고 난 뒤의 생각</label>
+      <div class="field"><label>이 책을 덮고 난 뒤의 생각</label>
         <textarea class="input" id="f-text" style="min-height:300px" placeholder="이 책은 나에게 어떤 책이었나요?">${esc(r.text)}</textarea></div>
       ${b.memos.length ? `<div class="hint">읽는 동안 남긴 생각 ${b.memos.length}개가 책 페이지에 함께 보관돼요.</div>` : ''}
       <div class="actions"><button class="btn rose" id="ok">저장하기</button></div>
@@ -577,7 +577,7 @@ function viewReview(m, app) {
     const text = $('#f-text').value.trim();
     if (!text && !rating) return toast('한 줄이라도 남겨 주세요');
     b.review = { rating, text, date: b.review?.date || today() };
-    save(); toast('독후감을 저장했어요');
+    save(); toast('읽은 후의 생각을 남겼어요');
     back('book-' + b.id);
   };
 }
@@ -696,7 +696,7 @@ function bookForm(app, id) {
     }
   };
   if (b) $('#del').onclick = async () => {
-    if (!(await ask(`《${b.title}》과 남긴 생각, 독후감을 모두 지울까요?`))) return;
+    if (!(await ask(`《${b.title}》과 읽으며 남긴 생각, 읽은 후에 남긴 생각을 모두 지울까요?`))) return;
     state.books = state.books.filter((x) => x !== b);
     save(); toast('지웠어요'); go('home', true);
   };
