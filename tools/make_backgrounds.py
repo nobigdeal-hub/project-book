@@ -152,20 +152,20 @@ def rain(rng):
     for _ in range(420):
         x, y = rng.uniform(-100, W), rng.uniform(-50, H * 0.85)
         L = rng.uniform(30, 110)
-        v = int(rng.uniform(25, 70) * (1.0 - 0.6 * y / H))
+        v = int(rng.uniform(80, 160) * (1.0 - 0.5 * y / H))
         d.line([(x * S, y * S), ((x + math.cos(ang) * L * 0.25) * S, (y + math.sin(ang) * L) * S)],
-               fill=v, width=S)
+               fill=v, width=3)
     ripples = big_layer()
     d2 = ImageDraw.Draw(ripples)
     for _ in range(9):
         cx, cy = rng.uniform(60, W - 60), rng.uniform(H * 0.88, H * 0.99)
         for k in range(rng.integers(2, 5)):
             r = 14 + k * rng.uniform(16, 24)
-            v = int(90 - k * 18)
+            v = int(190 - k * 35)
             d2.ellipse([(cx - r) * S, (cy - r * 0.28) * S, (cx + r) * S, (cy + r * 0.28) * S],
-                       outline=v, width=S)
+                       outline=v, width=3)
     yy = np.mgrid[0:H, 0:W][0].astype(np.float32)
-    sky = np.clip(1 - yy / (H * 0.25), 0, 1) ** 2 * (0.05 + noise(rng, 3, 3) * 0.06)
+    sky = np.clip(1 - yy / (H * 0.28), 0, 1) ** 2 * (0.09 + noise(rng, 3, 3) * 0.08)
     dens = shrink(lines) * 0.9 + blur(shrink(ripples), 0.5) * 0.8 + sky
     return compose(rng, [(dens, INK)])
 
@@ -186,7 +186,7 @@ def hatch_patch(d, rng, cx, cy, rx, ry, angle, spacing, value):
             elif pts:
                 break
         if len(pts) > 1:
-            d.line(pts, fill=int(value * rng.uniform(0.7, 1.1)), width=S)
+            d.line(pts, fill=min(255, int(value * rng.uniform(0.75, 1.1))), width=3)
         off += spacing * rng.uniform(0.8, 1.2)
 
 
@@ -198,24 +198,24 @@ def sketch_curve(d, rng, x, y, length, value):
         x += math.cos(ang) * length / 60
         y += math.sin(ang) * length / 60
         pts.append((x * S, y * S))
-    d.line(pts, fill=value, width=S)
+    d.line(pts, fill=value, width=3)
 
 
 def pencil(rng):
     lay = big_layer()
     d = ImageDraw.Draw(lay)
-    hatch_patch(d, rng, W * 0.85, H * 0.88, 260, 210, math.radians(-40), 9, 160)
-    hatch_patch(d, rng, W * 0.92, H * 0.93, 170, 140, math.radians(30), 10, 130)
-    hatch_patch(d, rng, W * 0.95, H * 0.97, 110, 80, math.radians(80), 9, 120)
-    hatch_patch(d, rng, W * 0.04, H * 0.05, 230, 170, math.radians(-40), 10, 130)
-    hatch_patch(d, rng, W * 0.0, H * 0.03, 130, 100, math.radians(25), 10, 110)
+    hatch_patch(d, rng, W * 0.85, H * 0.88, 260, 210, math.radians(-40), 9, 210)
+    hatch_patch(d, rng, W * 0.92, H * 0.93, 170, 140, math.radians(30), 10, 180)
+    hatch_patch(d, rng, W * 0.95, H * 0.97, 110, 80, math.radians(80), 9, 170)
+    hatch_patch(d, rng, W * 0.04, H * 0.05, 230, 170, math.radians(-40), 10, 180)
+    hatch_patch(d, rng, W * 0.0, H * 0.03, 130, 100, math.radians(25), 10, 160)
     for _ in range(7):
         sketch_curve(d, rng, rng.uniform(W * 0.55, W * 0.95), rng.uniform(H * 0.80, H * 0.97),
-                     rng.uniform(200, 380), int(rng.uniform(110, 160)))
+                     rng.uniform(200, 380), int(rng.uniform(160, 220)))
     for _ in range(4):
         sketch_curve(d, rng, rng.uniform(0, W * 0.3), rng.uniform(0, H * 0.12),
-                     rng.uniform(160, 300), int(rng.uniform(100, 140)))
-    dens = blur(shrink(lay), 0.4) * 0.6
+                     rng.uniform(160, 300), int(rng.uniform(150, 200)))
+    dens = blur(shrink(lay), 0.4) * 0.85
     return compose(rng, [(dens, GRAPHITE)])
 
 
@@ -249,28 +249,28 @@ def cloud(rng):
 def ash(rng):
     flakes = big_layer()
     d = ImageDraw.Draw(flakes)
-    for _ in range(900):
+    for _ in range(1400):
         y = H * (1 - rng.random() ** 2.2)            # 아래쪽에 더 많이
         x = rng.uniform(0, W)
-        r = rng.uniform(0.6, 2.6) * (1.4 if rng.random() < 0.08 else 1)
-        v = int(rng.uniform(40, 140) * (0.4 + 0.6 * y / H))
+        r = rng.uniform(0.9, 3.4) * (1.6 if rng.random() < 0.1 else 1)
+        v = int(rng.uniform(110, 230) * (0.45 + 0.55 * y / H))
         pts = [((x + math.cos(a) * r * rng.uniform(0.6, 1.3)) * S, (y + math.sin(a) * r * rng.uniform(0.6, 1.3)) * S)
                for a in np.linspace(0, 2 * math.pi, 6, endpoint=False)]
         d.polygon(pts, fill=v)
     smoke = big_layer()
     d2 = ImageDraw.Draw(smoke)
-    for k in range(3):
-        x, y = W * rng.uniform(0.1, 0.9), H * 1.02
+    for fx in (0.18, 0.55, 0.86):                  # 서로 겹치지 않게 떨어뜨린 연기 세 줄기
+        x, y = W * fx, H * 1.02
         pts = []
         ph = rng.uniform(0, 6.3)
         for i in range(120):
             y -= 6
             x += math.sin(i / 12 + ph) * 3.2 + rng.normal(0, 0.5)
             pts.append((x * S, y * S))
-        d2.line(pts, fill=55, width=16 * S)
+        d2.line(pts, fill=110, width=16 * S)
     yy = np.mgrid[0:H, 0:W][0].astype(np.float32)
-    heap = np.clip((yy - H * 0.9) / (H * 0.1), 0, 1) ** 2 * (0.05 + noise(rng, 6, 4) * 0.07)
-    dens = blur(shrink(flakes), 0.5) * 0.8 + blur(shrink(smoke), 20) * 0.5 + heap
+    heap = np.clip((yy - H * 0.88) / (H * 0.12), 0, 1) ** 1.6 * (0.10 + noise(rng, 6, 4) * 0.12)
+    dens = blur(shrink(flakes), 0.5) * 0.8 + blur(shrink(smoke), 18) * 0.7 + heap
     return compose(rng, [(dens, INK)])
 
 
