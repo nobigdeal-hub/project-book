@@ -89,13 +89,14 @@ jobs:
         run: |
           [ -n "$URL" ] || { echo "::error::서버 주소를 찾지 못했어요"; exit 1; }
           sleep 5
-          for i in 1 2 3 4 5 6; do
-            code=$(curl -s -o out.json -w '%{http_code}' -H 'Origin: https://nobigdeal-hub.github.io' "$URL/search?q=%EB%85%B8%EC%9D%B8%EA%B3%BC%20%EB%B0%94%EB%8B%A4")
+          # 주소를 막 바꾼 뒤에는 보안 인증서가 준비되는 데 몇 분 걸릴 수 있어서 넉넉히 기다린다
+          for i in $(seq 1 30); do
+            code=$(curl -s -o out.json -w '%{http_code}' -H 'Origin: https://nobigdeal-hub.github.io' "$URL/search?q=%EB%85%B8%EC%9D%B8%EA%B3%BC%20%EB%B0%94%EB%8B%A4" || true)
             if [ "$code" = "200" ] && grep -q '"documents"' out.json; then
               echo "검색 OK: $(node -e 'const d=require("./out.json").documents;console.log(d.length+"권, 첫 책: "+(d[0]&&d[0].title))')"
               echo "검색 확인 완료" >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
-            echo "아직 ($code): $(head -c 200 out.json)"; sleep 10
+            echo "아직 ($code): $(head -c 200 out.json 2>/dev/null)"; sleep 15
           done
           exit 1
