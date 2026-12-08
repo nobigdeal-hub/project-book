@@ -12,8 +12,9 @@ const BG_PRESETS = [
 const SCREENS = [
   { id: 'home', name: '홈' }, { id: 'book', name: '책 상세' },
   { id: 'memo', name: '생각 쓰기' }, { id: 'review', name: '독후감' }, { id: 'form', name: '책 등록' },
+  { id: 'shelf', name: '책장' },
 ];
-const DEFAULT_BG = { home: 'fog', book: 'ink', memo: 'rain', review: 'cloud', form: 'pencil' };
+const DEFAULT_BG = { home: 'fog', book: 'ink', memo: 'rain', review: 'cloud', form: 'pencil', shelf: 'plain' };
 // 예전 시안의 배경 이름 → 지금 이름
 const OLD_BG = { paper: 'plain', spring: 'fog', forest: 'ink', sea: 'rain', sunset: 'pencil', lavender: 'cloud', autumn: 'ash' };
 
@@ -181,6 +182,7 @@ const ICONS = {
   gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
   back: '<svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>',
   edit: '<svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>',
+  shelf: '<svg viewBox="0 0 24 24"><path d="M3 20h18"/><path d="M5 20V6h3v14"/><path d="M8 20V4h3v16"/><path d="M13.2 7.3l2.9-.8 3.6 13.3-2.9.8z"/></svg>',
 };
 
 // ---------------------------------------------------------------- background
@@ -196,7 +198,7 @@ wideQuery.addEventListener?.('change', () => setBackground.screen && setBackgrou
 
 // ---------------------------------------------------------------- router
 const routes = [
-  // 화면 주소: #home, #book-<책>, #memo-<책>[-<생각>], #review-<책>, #add, #edit-<책>, #prefs
+  // 화면 주소: #home, #book-<책>, #memo-<책>[-<생각>], #review-<책>, #add, #edit-<책>, #prefs, #shelf
   [/^home$/, viewHome],
   [/^book-(\w+)$/, viewBook],
   [/^memo-(\w+)(?:-(\w+))?$/, viewMemo],
@@ -204,6 +206,7 @@ const routes = [
   [/^add$/, (m, app) => bookForm(app, null)],
   [/^edit-(\w+)$/, (m, app) => bookForm(app, m[1])],
   [/^prefs$/, viewSettings],
+  [/^shelf$/, viewShelf],
 ];
 function go(path, replace = false) {
   if (replace) location.replace('#' + path); else location.hash = path;
@@ -282,7 +285,8 @@ function viewHome(_, app) {
 
   app.innerHTML = `
     ${topbar({ title: 'Project Book', sub: `읽는 중 ${reading.length}권 · 올해 완독 ${doneThisYear}권`,
-      right: `<button class="icon-btn" onclick="go('prefs')" aria-label="설정">${ICONS.gear}</button>` })}
+      right: `<div class="top-actions"><button class="icon-btn" onclick="go('shelf')" aria-label="내 책장">${ICONS.shelf}</button>
+        <button class="icon-btn" onclick="go('prefs')" aria-label="설정">${ICONS.gear}</button></div>` })}
 
     ${state.isSample ? `<div class="panel sample-note">
         <div>지금 보이는 책들은 둘러보기용 <b>예시</b>예요.<br>마음껏 눌러보고, 직접 쓸 준비가 되면 지워 주세요.</div>
@@ -318,6 +322,87 @@ function backupReminder() {
     <div>${state.lastBackup ? `마지막 백업이 <b>${days}일 전</b>이에요.` : '아직 백업한 적이 없어요.'} 기록을 지키려면 가끔 백업해 두세요.</div>
     <button class="btn small" onclick="exportBackup()">지금 백업하기</button>
   </div>`;
+}
+
+// ---------------------------------------------------------------- 책장
+// 지금 읽는 책은 표지가 보이게 세워 두고, 나머지는 책등이 보이게 꽂아 둔다.
+const spineColors = {}; // 책 id → 표지에서 뽑은 색 (화면을 열 때마다 다시 계산하지 않게)
+function smallHash(s) {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+// 표지 그림의 평균 색을 책등 색으로 (조금 차분하게)
+function coverColor(url) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    if (/^https:/.test(url)) img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const c = document.createElement('canvas');
+        c.width = 12; c.height = 18;
+        const g = c.getContext('2d');
+        g.drawImage(img, 0, 0, 12, 18);
+        const d = g.getImageData(0, 0, 12, 18).data;
+        let r = 0, gg = 0, b = 0, n = 0;
+        for (let i = 0; i < d.length; i += 4) { r += d[i]; gg += d[i + 1]; b += d[i + 2]; n++; }
+        const mix = (v) => Math.round((v / n) * 0.88 + 128 * 0.12);
+        resolve('#' + [mix(r), mix(gg), mix(b)].map((v) => v.toString(16).padStart(2, '0')).join(''));
+      } catch (e) { resolve(null); }
+    };
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+}
+function spineHTML(b) {
+  const h = smallHash(b.id);
+  const height = 146 + (h % 38);                       // 146~183px
+  const width = Math.min(46, 30 + Math.round(b.title.length * 0.8) + ((h >> 8) % 7));
+  const color = spineColors[b.id] || (/^#[0-9a-f]{6}$/i.test(b.tint || '') ? b.tint : COVER_TINTS[h % COVER_TINTS.length]);
+  const dark = isDarkColor(color);
+  const stars = b.status === 'done' && b.review?.rating ? `<i class="sp-star">${'★'.repeat(b.review.rating)}</i>` : '';
+  return `<a class="spine ${dark ? 'dark' : ''}" href="#book-${b.id}" data-id="${b.id}"
+      style="--h:${height}px;--w:${width}px;--c:${color}" title="${esc(b.title)}">
+      <span class="sp-title">${esc(b.title)}</span>${stars}</a>`;
+}
+function faceHTML(b) {
+  return `<a class="face" href="#book-${b.id}">${coverHTML(b, 'shelf-cover')}</a>`;
+}
+function viewShelf(_, app) {
+  setBackground('shelf');
+  const by = (st) => state.books.filter((b) => b.status === st);
+  const reading = by('reading').sort((a, b) => lastActivity(b).localeCompare(lastActivity(a)));
+  const done = by('done').sort((a, b) => (approxDate(a.endDate) || '').localeCompare(approxDate(b.endDate) || ''));
+  const groups = [
+    ['지금 읽는 책', reading, faceHTML],
+    ['다 읽은 책', done, spineHTML],
+    ['잠시 멈춘 책', by('paused'), spineHTML],
+    ['읽고 싶은 책', by('want'), spineHTML],
+  ].filter(([, list]) => list.length);
+
+  app.innerHTML = `
+    ${topbar({ backTo: 'home', title: '내 책장', sub: `모두 ${state.books.length}권 · 다 읽은 책 ${done.length}권` })}
+    <div class="bookcase">
+      ${groups.length ? groups.map(([name, list, fn]) => `
+        <div class="shelf-label"><span>${name} · ${list.length}권</span></div>
+        <div class="shelf-books">${list.map(fn).join('')}</div>`).join('')
+        : '<div class="shelf-books"></div>'}
+    </div>
+    ${groups.length ? '' : '<div class="panel empty">아직 책장이 비어 있어요.<br>홈에서 + 버튼으로 책을 꽂아 보세요.</div>'}
+  `;
+
+  // 표지가 있는 책은 표지 색으로 책등을 칠한다
+  for (const b of [...done, ...by('paused'), ...by('want')]) {
+    if (!b.cover || spineColors[b.id]) continue;
+    coverColor(b.cover).then((c) => {
+      if (!c) return;
+      spineColors[b.id] = c;
+      const el = app.querySelector(`.spine[data-id="${b.id}"]`);
+      if (!el) return;
+      el.style.setProperty('--c', c);
+      el.classList.toggle('dark', isDarkColor(c));
+    });
+  }
 }
 
 // ---------------------------------------------------------------- book detail
