@@ -50,7 +50,9 @@ function save() {
   } catch (e) {
     console.error(e);
     toast('저장하지 못했어요. 큰 사진을 줄여 보세요.');
+    return;
   }
+  if (typeof trackChanges === 'function') trackChanges();
 }
 function hasSaved() {
   try { return !!localStorage.getItem(STORE_KEY); } catch (e) { return false; }
@@ -130,13 +132,13 @@ function toast(msg) {
 }
 
 // 확인 창 (휴대폰 기본 창 대신 앱 안에서 띄움)
-function ask(message, okLabel = '지우기') {
+function ask(message, okLabel = '지우기', cancelLabel = '그만두기') {
   return new Promise((resolve) => {
     const wrap = document.createElement('div');
     wrap.className = 'dialog-wrap';
     wrap.innerHTML = `<div class="dialog" role="alertdialog" aria-modal="true">
       <p>${esc(message)}</p>
-      <div class="actions"><button class="btn light" data-v="0">그만두기</button>
+      <div class="actions"><button class="btn light" data-v="0">${esc(cancelLabel)}</button>
       <button class="btn rose" data-v="1">${esc(okLabel)}</button></div></div>`;
     wrap.onclick = (e) => {
       const v = e.target.closest('button')?.dataset.v;
@@ -634,18 +636,23 @@ const KAKAO_KEY = 'projectbook.kakaoKey';
 function getKakaoKey() { try { return localStorage.getItem(KAKAO_KEY) || ''; } catch (e) { return ''; } }
 function setKakaoKey(k) { try { if (k) localStorage.setItem(KAKAO_KEY, k); else localStorage.removeItem(KAKAO_KEY); } catch (e) { /* */ } }
 
+// 심부름 서버가 있으면 서버에게 부탁하고(키 필요 없음), 없으면 설정에 넣은 카카오 키로 직접 찾는다
+const canSearch = () => !!(SERVER || getKakaoKey());
 async function searchBooks(query, key = getKakaoKey()) {
-  const url = 'https://dapi.kakao.com/v3/search/book?size=20&query=' + encodeURIComponent(query);
+  const viaServer = SERVER && !(key && key !== getKakaoKey());
+  const url = viaServer
+    ? SERVER + '/search?q=' + encodeURIComponent(query)
+    : 'https://dapi.kakao.com/v3/search/book?size=20&query=' + encodeURIComponent(query);
   let res;
   try {
-    res = await fetch(url, { headers: { Authorization: 'KakaoAK ' + key } });
+    res = await fetch(url, viaServer ? {} : { headers: { Authorization: 'KakaoAK ' + key } });
   } catch (e) {
     throw new Error('검색 서버에 연결하지 못했어요. 인터넷을 확인해 주세요');
   }
-  if (res.status === 401) throw new Error('키가 맞지 않아요. REST API 키를 다시 확인해 주세요');
+  if (res.status === 401 && !viaServer) throw new Error('키가 맞지 않아요. REST API 키를 다시 확인해 주세요');
   if (!res.ok) {
     let msg = '';
-    try { msg = (await res.json()).message || ''; } catch (e) { /* */ }
+    try { const j = await res.json(); msg = j.message || j.error || ''; } catch (e) { /* */ }
     throw new Error(`검색이 안 돼요 (${res.status}) ${msg}`.trim());
   }
   const data = await res.json();
@@ -659,7 +666,7 @@ async function searchBooks(query, key = getKakaoKey()) {
 }
 
 function searchBoxHTML() {
-  if (!getKakaoKey()) {
+  if (!canSearch()) {
     return `<div class="hint search-hint">제목을 다 치기 번거롭다면 <a href="#prefs">설정 → 책 검색</a>에서 카카오 키를 넣어 보세요. 검색해서 고를 수 있어요.</div>`;
   }
   return `<div class="field" id="search-box">
@@ -754,7 +761,321 @@ function resizeImage(file, maxW, quality) {
   });
 }
 
+// ---------------------------------------------------------------- 기기 연동 (심부름 서버)
+// 책 한 권, 배경 설정, 내 사진 배경 하나하나를 '항목'으로 보고, 바뀐 항목만 서버와 주고받는다.
+// 같은 항목이 두 기기에서 바뀌었으면 나중에 고친 쪽이 이긴다.
+// 연동 코드와 연동 기록은 백업 파일에 들어가지 않도록 따로 저장한다.
+const SERVER = String(window.PB_CONFIG?.SERVER || '').replace(/\/+$/, '');
+const SYNC_KEY = 'projectbook.sync';
+let sync = loadSync();
+
+function loadSync() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SYNC_KEY) || 'null');
+    if (s && s.code) return { since: 0, meta: {}, ...s };
+  } catch (e) { /* */ }
+  return { code: '', since: 0, meta: {} };
+}
+function saveSync() {
+  try {
+    if (sync.code) localStorage.setItem(SYNC_KEY, JSON.stringify(sync));
+    else localStorage.removeItem(SYNC_KEY);
+  } catch (e) { console.error(e); }
+}
+function hashStr(str) { // 내용이 바뀌었는지만 알면 되는 짧은 지문
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(36) + ':' + str.length.toString(36);
+}
+function syncItems(s = state) {
+  const m = new Map();
+  for (const b of s.books) m.set('book:' + b.id, b);
+  m.set('settings:main', { backgrounds: s.backgrounds });
+  for (const [k, v] of Object.entries(s.customBgs || {})) m.set('bg:' + k, v);
+  return m;
+}
+// 저장할 때마다 무엇이 바뀌었는지 기록해 둔다
+function trackChanges(at = Date.now()) {
+  if (!sync.code || state.isSample) return false;
+  const items = syncItems();
+  let changed = false;
+  for (const [k, v] of items) {
+    const h = hashStr(JSON.stringify(v));
+    const m = sync.meta[k];
+    if (!m || m.h !== h) { sync.meta[k] = { h, t: at, d: 1 }; changed = true; }
+  }
+  for (const k in sync.meta) {
+    if (!items.has(k) && sync.meta[k].h !== null) { sync.meta[k] = { h: null, t: at, d: 1 }; changed = true; }
+  }
+  if (changed) { saveSync(); scheduleSync(); }
+  return changed;
+}
+
+async function callSync(code, since, changes) {
+  let res;
+  try {
+    res = await fetch(SERVER + '/sync', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + code, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ since, changes }),
+    });
+  } catch (e) { throw new Error('연동 서버에 연결하지 못했어요. 인터넷을 확인해 주세요'); }
+  let data = {};
+  try { data = await res.json(); } catch (e) { /* */ }
+  if (!res.ok) throw new Error(data.error || `연동이 안 돼요 (${res.status})`);
+  return data;
+}
+
+// 서버에서 온 항목을 내 책장에 반영. 내 쪽이 더 최근에 고친 것이면 그대로 둔다.
+function applyRemote(items) {
+  let changed = false;
+  for (const it of items) {
+    const k = it.kind + ':' + it.id;
+    const m = sync.meta[k];
+    if (m && m.t >= it.updatedAt) continue;
+    if (it.kind === 'book') {
+      const i = state.books.findIndex((b) => b.id === it.id);
+      if (it.deleted || !it.data) { if (i >= 0) state.books.splice(i, 1); }
+      else if (i >= 0) state.books[i] = it.data;
+      else state.books.push(it.data);
+    } else if (it.kind === 'bg') {
+      if (it.deleted || !it.data) delete state.customBgs[it.id];
+      else state.customBgs[it.id] = it.data;
+    } else if (it.kind === 'settings' && it.data?.backgrounds) {
+      state.backgrounds = { ...state.backgrounds, ...it.data.backgrounds };
+    }
+    const now = syncItems().get(k);
+    sync.meta[k] = { h: now === undefined ? null : hashStr(JSON.stringify(now)), t: it.updatedAt, d: 0 };
+    changed = true;
+  }
+  if (changed) {
+    // 아직 안 온 내 사진 배경을 가리키는 설정은 잠시 기본 배경으로 보이고, 사진이 오면 다시 맞춰진다
+    const bgs = state.backgrounds;
+    normalizeBackgrounds(state);
+    state.backgrounds = bgs;
+  }
+  return changed;
+}
+
+let syncing = null, syncAgain = false, syncTimer = 0;
+function scheduleSync(ms = 2500) {
+  if (!SERVER || !sync.code) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => runSync().catch(() => {}), ms);
+}
+// 보낼 것을 보내고 받을 것을 받는다. 여러 번 눌러도 한 번씩 차례로.
+async function runSync({ quiet = true } = {}) {
+  if (!SERVER || !sync.code) return;
+  if (syncing) { syncAgain = true; return syncing; }
+  syncing = (async () => {
+    let gotAny = false;
+    try {
+      for (let round = 0; round < 50; round++) {
+        const items = syncItems();
+        const dirty = Object.entries(sync.meta).filter(([, m]) => m.d);
+        const changes = [];
+        let bytes = 0;
+        for (const [k, m] of dirty) {
+          const [kind, ...rest] = k.split(':');
+          const id = rest.join(':');
+          const data = items.get(k);
+          const c = data === undefined || m.h === null
+            ? { kind, id, updatedAt: m.t, deleted: true }
+            : { kind, id, updatedAt: m.t, data };
+          const size = JSON.stringify(c).length;
+          if (changes.length && (changes.length >= 150 || bytes + size > 3_000_000)) break;
+          changes.push(c); bytes += size;
+        }
+        const res = await callSync(sync.code, sync.since, changes);
+        for (const c of changes) {
+          const m = sync.meta[c.kind + ':' + c.id];
+          if (m && m.t === c.updatedAt) m.d = 0;
+        }
+        if (applyRemote(res.items || [])) gotAny = true;
+        sync.since = res.rev || 0;
+        sync.lastSync = Date.now();
+        saveSync();
+        if (gotAny) localStorage.setItem(STORE_KEY, JSON.stringify(state));
+        const left = Object.values(sync.meta).some((m) => m.d);
+        if (!res.more && !left) break;
+      }
+      sync.error = '';
+    } catch (err) {
+      sync.error = err.message;
+      if (!quiet) toast(err.message);
+      throw err;
+    } finally {
+      saveSync();
+      syncing = null;
+      if (gotAny) refreshAfterSync();
+      const st = $('#sync-status');
+      if (st) st.textContent = syncStatusText();
+      if (syncAgain) { syncAgain = false; scheduleSync(300); }
+    }
+  })();
+  return syncing;
+}
+// 글을 쓰는 중인 화면은 건드리지 않는다
+function refreshAfterSync() {
+  const path = location.hash.slice(1) || 'home';
+  if (/^(add|edit-|memo-|review-)/.test(path)) return;
+  render();
+  if (path !== 'prefs') toast('다른 기기의 기록을 받아왔어요');
+}
+
+function newSyncCode() {
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 헷갈리는 0/O, 1/I 는 뺐다
+  const r = crypto.getRandomValues(new Uint8Array(16));
+  const s = [...r].map((x) => abc[x % 32]).join('');
+  return `PB-${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8, 12)}-${s.slice(12, 16)}`;
+}
+function cleanSyncCode(input) {
+  const c = String(input || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!/^PB[A-Z0-9]{16}$/.test(c)) return '';
+  return `PB-${c.slice(2, 6)}-${c.slice(6, 10)}-${c.slice(10, 14)}-${c.slice(14, 18)}`;
+}
+
+// 이 기기에서 처음 연동을 시작: 지금 책장을 모두 서버에 올린다
+async function startSyncNew() {
+  if (state.isSample) {
+    if (!(await ask('지금 책장은 예시 책이에요. 예시를 지우고 빈 책장으로 연동을 시작할까요?', '시작하기'))) return;
+    state = { version: 1, isSample: false, books: [], backgrounds: state.backgrounds, customBgs: state.customBgs };
+    localStorage.setItem(STORE_KEY, JSON.stringify(state));
+  }
+  sync = { code: newSyncCode(), since: 0, meta: {} };
+  trackChanges();
+  try {
+    await runSync({ quiet: false });
+    toast('연동을 시작했어요. 다른 기기에 코드를 넣어 주세요');
+  } catch (e) { /* 메시지는 이미 보여 줌. 코드는 남겨 두고 다음에 다시 시도 */ }
+  render();
+}
+// 다른 기기에서 만든 코드를 넣어서 합류
+async function joinSync(input) {
+  const code = cleanSyncCode(input);
+  if (!code) return toast('코드를 다시 확인해 주세요 (PB-로 시작하는 20글자)');
+  let first;
+  try { first = await callSync(code, 0, []); } catch (e) { return toast(e.message); }
+  if (!first.rev) return toast('이 코드로 저장된 기록이 없어요. 코드를 다시 확인해 주세요');
+  const mine = state.isSample ? 0 : state.books.length;
+  let keepMine = false;
+  if (mine) {
+    keepMine = await ask(`이 기기에 있는 책 ${mine}권도 연동된 책장에 합칠까요?`, '합치기', '합치지 않기');
+    if (!keepMine && !(await ask(`그러면 이 기기의 책 ${mine}권은 지우고, 연동된 책장으로 바꿀게요.`, '바꾸기'))) return;
+  }
+  if (!keepMine) {
+    state = { version: 1, isSample: false, books: [], backgrounds: { ...DEFAULT_BG }, customBgs: {}, lastBackup: state.lastBackup };
+  }
+  state.isSample = false;
+  sync = { code, since: 0, meta: {} };
+  if (keepMine) {
+    trackChanges();
+    if (sync.meta['settings:main']) sync.meta['settings:main'] = { ...sync.meta['settings:main'], t: 1, d: 0 }; // 배경 설정은 연동된 쪽을 따른다
+  }
+  localStorage.setItem(STORE_KEY, JSON.stringify(state));
+  saveSync();
+  try {
+    await runSync({ quiet: false });
+    toast(`연동했어요! 책 ${state.books.length}권`);
+  } catch (e) { /* */ }
+  render();
+}
+function stopSync() {
+  clearTimeout(syncTimer);
+  sync = { code: '', since: 0, meta: {} };
+  saveSync();
+}
+
+if (SERVER) {
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') scheduleSync(200); });
+  window.addEventListener('online', () => scheduleSync(500));
+}
+
 // ---------------------------------------------------------------- settings
+function kakaoPanelHTML() {
+  return `<div class="section-title">책 검색</div>
+      <div class="panel">
+        <div style="font-size:14px;margin-bottom:12px">책을 등록할 때 제목을 다 치지 않고 <b>검색해서 고를 수</b> 있어요. 카카오에서 받은 <b>REST API 키</b>를 넣어 주세요.</div>
+        <div class="search-row">
+          <input class="input" id="kakao-key" type="password" autocomplete="off" spellcheck="false" placeholder="REST API 키 붙여넣기" value="${esc(getKakaoKey())}">
+          <button class="btn small" id="kakao-save">저장</button>
+        </div>
+        <div class="hint">${getKakaoKey() ? '키가 저장돼 있어요. ' : ''}키는 이 폰(이 브라우저)에만 저장되고, 백업 파일에는 들어가지 않아요.</div>
+      </div>`;
+}
+function agoText(ms) {
+  const m = Math.floor((Date.now() - ms) / 60000);
+  if (m < 1) return '방금';
+  if (m < 60) return `${m}분 전`;
+  if (m < 60 * 24) return `${Math.floor(m / 60)}시간 전`;
+  return fmtDate(new Date(ms - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10));
+}
+function syncStatusText() {
+  return syncing ? '연동하는 중…'
+    : sync.error ? `연동이 안 됐어요: ${sync.error}`
+    : sync.lastSync ? `마지막 연동: ${agoText(sync.lastSync)}` : '아직 연동 전이에요';
+}
+function syncPanelHTML() {
+  if (!sync.code) {
+    return `<div class="section-title">PC·다른 기기와 연동</div>
+      <div class="panel">
+        <div style="font-size:14px;margin-bottom:12px">폰과 PC에서 <b>같은 책장</b>을 쓸 수 있어요. 한 기기에서 <b>연동 코드</b>를 만들고, 다른 기기에서 그 코드를 넣으면 돼요.</div>
+        <button class="btn" id="sync-new" style="width:100%">연동 코드 만들기</button>
+        <div class="hint" style="margin:16px 0 8px">이미 다른 기기에서 코드를 만들었다면</div>
+        <form class="search-row" id="sync-join">
+          <input class="input" id="sync-code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="PB-XXXX-XXXX-XXXX-XXXX">
+          <button class="btn small" type="submit">연결</button>
+        </form>
+      </div>`;
+  }
+  return `<div class="section-title">PC·다른 기기와 연동</div>
+    <div class="panel">
+      <div style="font-size:14px;margin-bottom:10px">연동 중이에요. 다른 기기의 <b>설정 → PC·다른 기기와 연동</b>에서 아래 코드를 넣으면 같은 책장이 보여요.</div>
+      <div class="sync-code" id="sync-code-show">${esc(sync.code)}</div>
+      <div class="hint" style="margin:8px 0 12px" id="sync-status">${esc(syncStatusText())}</div>
+      <div class="actions" style="margin-top:0">
+        <button class="btn light" id="sync-copy">코드 복사</button>
+        <button class="btn" id="sync-now">지금 연동하기</button>
+      </div>
+      <div class="hint">이 코드가 곧 열쇠예요. <b>내 기기에만</b> 넣고 다른 사람에게는 알려 주지 마세요.</div>
+      <button class="btn light" id="sync-stop" style="width:100%;margin-top:12px">이 기기 연동 끊기</button>
+    </div>`;
+}
+function bindSyncPanel(paint) {
+  if (!SERVER) return;
+  const btn = $('#sync-new');
+  if (btn) btn.onclick = async () => {
+    btn.disabled = true;
+    await startSyncNew();
+  };
+  const join = $('#sync-join');
+  if (join) join.onsubmit = async (e) => {
+    e.preventDefault();
+    $('#sync-code').blur();
+    await joinSync($('#sync-code').value);
+  };
+  const copy = $('#sync-copy');
+  if (copy) copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(sync.code); toast('코드를 복사했어요'); }
+    catch (e) {
+      const r = document.createRange(); r.selectNodeContents($('#sync-code-show'));
+      getSelection().removeAllRanges(); getSelection().addRange(r);
+      toast('코드를 길게 눌러 복사해 주세요');
+    }
+  };
+  const now = $('#sync-now');
+  if (now) now.onclick = async () => {
+    now.disabled = true; now.textContent = '연동하는 중…';
+    try { await runSync({ quiet: false }); toast('연동했어요'); } catch (e) { /* */ }
+    paint();
+  };
+  const stop = $('#sync-stop');
+  if (stop) stop.onclick = async () => {
+    if (!(await ask('이 기기의 연동을 끊을까요? 이 기기의 책은 그대로 남고, 앞으로 바뀌는 건 다른 기기와 주고받지 않아요.', '끊기'))) return;
+    stopSync(); toast('연동을 끊었어요'); paint();
+  };
+}
+
 function viewSettings(_, app) {
   let screen = viewSettings.screen || 'home';
   setBackground(screen);
@@ -776,19 +1097,11 @@ function viewSettings(_, app) {
         <div class="hint">내 사진을 꾹 누르면 지울 수 있어요. 글씨가 잘 보이도록 화면 위에 반투명 종이가 덮여요.</div>
       </div>
 
-      <div class="section-title">책 검색</div>
-      <div class="panel">
-        <div style="font-size:14px;margin-bottom:12px">책을 등록할 때 제목을 다 치지 않고 <b>검색해서 고를 수</b> 있어요. 카카오에서 받은 <b>REST API 키</b>를 넣어 주세요.</div>
-        <div class="search-row">
-          <input class="input" id="kakao-key" type="password" autocomplete="off" spellcheck="false" placeholder="REST API 키 붙여넣기" value="${esc(getKakaoKey())}">
-          <button class="btn small" id="kakao-save">저장</button>
-        </div>
-        <div class="hint">${getKakaoKey() ? '키가 저장돼 있어요. ' : ''}키는 이 폰(이 브라우저)에만 저장되고, 백업 파일에는 들어가지 않아요.</div>
-      </div>
+      ${SERVER ? syncPanelHTML() : kakaoPanelHTML()}
 
       <div class="section-title">기록 지키기</div>
       <div class="panel">
-        <div style="font-size:14px;margin-bottom:12px">기록은 이 폰 안에만 저장돼요. <b>백업하기</b>를 누르면 공유 창이 열려요. 구글 드라이브나 카카오톡 ‘나에게’로 보내 두세요.</div>
+        <div style="font-size:14px;margin-bottom:12px">${sync.code ? '연동 중이라 기록이 서버에도 보관돼요. 그래도 만일을 위해 가끔' : '기록은 이 폰 안에만 저장돼요.'} <b>백업하기</b>를 누르면 공유 창이 열려요. 구글 드라이브나 카카오톡 ‘나에게’로 보내 두세요.</div>
         <div class="hint" style="margin:-4px 0 12px">마지막 백업: ${state.lastBackup ? `${fmtDate(state.lastBackup)} (${relDays(state.lastBackup)})` : '아직 없어요'}</div>
         <div class="actions" style="margin-top:0">
           <button class="btn" id="export">백업하기</button>
@@ -802,7 +1115,7 @@ function viewSettings(_, app) {
         <div style="font-size:14px;margin-bottom:12px">책과 기록, 배경 설정을 모두 지우고 처음 상태로 돌아가요.</div>
         <button class="btn danger" id="wipe" style="width:100%">모든 기록 지우기</button>
       </div>
-      <div class="hint" style="text-align:center">Project Book · v0.4</div>`;
+      <div class="hint" style="text-align:center">Project Book · v0.5</div>`;
 
     $('#tabs').onclick = (e) => {
       const v = e.target.closest('button')?.dataset.v;
@@ -833,7 +1146,8 @@ function viewSettings(_, app) {
       save(); toast('배경으로 설정했어요'); paint();
     };
     $('#export').onclick = async () => { await exportBackup(); paint(); };
-    $('#kakao-save').onclick = async () => {
+    bindSyncPanel(paint);
+    if ($('#kakao-save')) $('#kakao-save').onclick = async () => {
       const key = $('#kakao-key').value.trim();
       if (!key) { setKakaoKey(''); toast('키를 지웠어요'); return paint(); }
       $('#kakao-save').disabled = true;
@@ -847,7 +1161,8 @@ function viewSettings(_, app) {
     };
     $('#import').onchange = importBackup;
     $('#wipe').onclick = async () => {
-      if (!(await ask('모든 책과 기록을 지울까요? 되돌릴 수 없어요.'))) return;
+      if (!(await ask(sync.code ? '모든 책과 기록을 지울까요? 연동된 다른 기기에서도 지워지고, 되돌릴 수 없어요.'
+        : '모든 책과 기록을 지울까요? 되돌릴 수 없어요.'))) return;
       state = { version: 1, isSample: false, books: [], backgrounds: { ...DEFAULT_BG }, customBgs: {} };
       save(); toast('깨끗해졌어요'); go('home', true);
     };
@@ -937,6 +1252,7 @@ window.go = go;
 state = load();
 if (!hasSaved()) save();
 render();
+scheduleSync(300);
 
 // 웹앱: 오프라인에서도 열리게 하고, 브라우저가 기록을 함부로 지우지 않도록 요청
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {

@@ -1,0 +1,101 @@
+# worker/ 폴더의 심부름 서버(책 검색 + 기기 연동)를 Cloudflare Workers 에 올린다.
+# 필요한 저장소 비밀값 (Settings → Secrets and variables → Actions):
+#   CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, KAKAO_REST_KEY
+name: 심부름 서버 배포
+
+on:
+  push:
+    branches: [main]
+    paths: ['worker/**', '.github/workflows/worker.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: worker
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
+      WRANGLER_SEND_METRICS: 'false'
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - name: 비밀값이 다 있는지 확인
+        id: check
+        run: |
+          missing=""
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || missing="$missing CLOUDFLARE_API_TOKEN"
+          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || missing="$missing CLOUDFLARE_ACCOUNT_ID"
+          [ -n "$KAKAO_REST_KEY" ] || missing="$missing KAKAO_REST_KEY"
+          if [ -n "$missing" ]; then
+            echo "::warning::저장소 비밀값이 아직 없어서 배포를 건너뜀:$missing"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+        working-directory: .
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.ready == 'true'
+
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.ready == 'true'
+        with:
+          node-version: 22
+
+      - name: 준비물 설치
+        if: steps.check.outputs.ready == 'true'
+        run: npm ci
+
+      - name: 데이터베이스(D1) 찾거나 만들기
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          find_id() { npx wrangler d1 list --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s.slice(s.indexOf("[")));const db=j.find(d=>d.name==="project-book");process.stdout.write(db?db.uuid:"")})'; }
+          id=$(find_id)
+          if [ -z "$id" ]; then
+            npx wrangler d1 create project-book
+            id=$(find_id)
+          fi
+          [ -n "$id" ] || { echo "::error::D1 데이터베이스를 만들지 못했어요"; exit 1; }
+          sed -i "s/^database_id = .*/database_id = \"$id\"/" wrangler.toml
+          grep database_id wrangler.toml
+
+      - name: 데이터베이스 표 만들기 (처음 한 번, 이후 새로 추가된 것만)
+        if: steps.check.outputs.ready == 'true'
+        run: npx wrangler d1 migrations apply project-book --remote
+
+      - name: 서버 올리기
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          npx wrangler deploy 2>&1 | tee deploy.log
+          url=$(grep -oE 'https://[a-zA-Z0-9.-]+\.workers\.dev' deploy.log | head -1)
+          echo "URL=$url" >> "$GITHUB_ENV"
+          echo "### 서버 주소: $url" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 카카오 키를 서버 비밀값으로 저장
+        if: steps.check.outputs.ready == 'true'
+        run: printf '%s' "$KAKAO_REST_KEY" | npx wrangler secret put KAKAO_KEY
+
+      - name: 잘 되는지 확인
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          [ -n "$URL" ] || { echo "::error::서버 주소를 찾지 못했어요"; exit 1; }
+          sleep 5
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -s -o out.json -w '%{http_code}' -H 'Origin: https://nobigdeal-hub.github.io' "$URL/search?q=%EB%85%B8%EC%9D%B8%EA%B3%BC%20%EB%B0%94%EB%8B%A4")
+            if [ "$code" = "200" ] && grep -q '"documents"' out.json; then
+              echo "검색 OK: $(node -e 'const d=require("./out.json").documents;console.log(d.length+"권, 첫 책: "+(d[0]&&d[0].title))')"
+              echo "검색 확인 완료" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "아직 ($code): $(head -c 200 out.json)"; sleep 10
+          done
+          exit 1

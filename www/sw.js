@@ -3,10 +3,10 @@
  * - 그림·글꼴은 한 번 받으면 저장해 두고 계속 쓴다.
  * 앱 파일을 바꿀 때는 VERSION 을 올린다.
  */
-const VERSION = 'v10';
+const VERSION = 'v11';
 const CACHE = 'projectbook-' + VERSION;
 const SHELL = [
-  './', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'fonts/fonts.css',
+  './', 'index.html', 'style.css', 'app.js', 'config.js', 'manifest.webmanifest', 'fonts/fonts.css',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/favicon.png',
   'bg/plain.jpg', 'bg/fog.jpg', 'bg/ink.jpg', 'bg/rain.jpg', 'bg/pencil.jpg', 'bg/cloud.jpg', 'bg/ash.jpg',
 ];

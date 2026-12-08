@@ -1,0 +1,12 @@
+# Project Book 심부름 서버 설정
+# database_id 는 배포할 때 GitHub Actions 가 채운다 (.github/workflows/worker.yml)
+name = "project-book"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "project-book"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
