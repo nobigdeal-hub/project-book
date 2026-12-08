@@ -202,20 +202,61 @@ def sketch_curve(d, rng, x, y, length, value):
 
 
 def pencil(rng):
-    lay = big_layer()
-    d = ImageDraw.Draw(lay)
-    hatch_patch(d, rng, W * 0.85, H * 0.88, 260, 210, math.radians(-40), 9, 210)
-    hatch_patch(d, rng, W * 0.92, H * 0.93, 170, 140, math.radians(30), 10, 180)
-    hatch_patch(d, rng, W * 0.95, H * 0.97, 110, 80, math.radians(80), 9, 170)
-    hatch_patch(d, rng, W * 0.04, H * 0.05, 230, 170, math.radians(-40), 10, 180)
-    hatch_patch(d, rng, W * 0.0, H * 0.03, 130, 100, math.radians(25), 10, 160)
-    for _ in range(7):
-        sketch_curve(d, rng, rng.uniform(W * 0.55, W * 0.95), rng.uniform(H * 0.80, H * 0.97),
-                     rng.uniform(200, 380), int(rng.uniform(160, 220)))
-    for _ in range(4):
-        sketch_curve(d, rng, rng.uniform(0, W * 0.3), rng.uniform(0, H * 0.12),
-                     rng.uniform(160, 300), int(rng.uniform(150, 200)))
-    dens = blur(shrink(lay), 0.4) * 0.85
+    """오른쪽 아래에 비스듬히 놓인 연필 한 자루와, 연필 끝에서 이어진 낙서 선."""
+    L, R = 720, 22                      # 연필 길이, 반폭
+    ang = math.radians(28)
+    bx, by = W * 0.99, H * 0.975        # 지우개 끝이 오른쪽 아래 모서리에 오도록
+    cx, cy = bx - L / 2 * math.cos(ang), by - L / 2 * math.sin(ang)
+    ca, sa = math.cos(ang), math.sin(ang)
+
+    def P(u, v):                        # 연필 좌표(u: 끝→뒤, v: 폭) → 화면 좌표(2배)
+        x = cx + (u - L / 2) * ca - v * sa
+        y = cy + (u - L / 2) * sa + v * ca
+        return (x * S, y * S)
+
+    def poly(layer, pts, val):
+        ImageDraw.Draw(layer).polygon([P(u, v) for u, v in pts], fill=int(val * 255))
+
+    body = big_layer()
+    # 그림자
+    sh = big_layer()
+    poly(sh, [(0, 0), (85, -R), (L - 8, -R), (L, -R + 8), (L, R - 8), (L - 8, R), (85, R)], 1.0)
+    shadow = blur(np.roll(np.roll(shrink(sh), 12, axis=0), 6, axis=1), 9) * 0.14
+    # 깎은 나무 부분 (끝은 물결 모양)
+    wave = [(85 - 7 * (i % 2), -R + i * (2 * R / 8)) for i in range(9)]
+    poly(body, [(20, -6)] + wave + [(20, 6)], 0.15)
+    # 흑연 심
+    poly(body, [(0, 0), (20, -6), (20, 6)], 0.70)
+    # 몸통: 육각 연필의 세 면 (밝은 면 · 가운데 · 그늘진 면)
+    F = 7
+    poly(body, [(80, -R), (600, -R), (600, -F), (80, -F)], 0.20)
+    poly(body, [(80, -F), (600, -F), (600, F), (80, F)], 0.31)
+    poly(body, [(80, F), (600, F), (600, R), (80, R)], 0.44)
+    # 쇠 띠와 주름
+    poly(body, [(600, -R - 1), (660, -R - 1), (660, R + 1), (600, R + 1)], 0.36)
+    for u in (610, 620, 638, 648):
+        poly(body, [(u, -R - 1), (u + 3, -R - 1), (u + 3, R + 1), (u, R + 1)], 0.56)
+    # 지우개
+    poly(body, [(660, -R + 1), (L - 8, -R + 1), (L, -R + 9), (L, R - 9), (L - 8, R - 1), (660, R - 1)], 0.26)
+    pen = blur(shrink(body), 0.5)
+
+    # 연필 끝에서 이어진 낙서 (고리 모양 손글씨)
+    marks = big_layer()
+    d = ImageDraw.Draw(marks)
+    tx, ty = P(0, 0)
+    tx, ty = tx / S, ty / S
+    pts, r, k = [], 17, 10.5
+    for i in range(800):
+        t = i / 800 * 6.5 * math.pi
+        x = tx - 4 - (k * t - r * math.sin(t)) + rng.normal(0, 0.2)
+        y = ty - 2 - r * 0.9 * (1 - math.cos(t)) - 0.08 * k * t + rng.normal(0, 0.2)
+        pts.append((x * S, y * S))
+    d.line(pts, fill=215, width=4)
+    # 왼쪽 위 모서리의 옅은 빗금
+    hatch_patch(d, rng, W * 0.04, H * 0.05, 200, 150, math.radians(-40), 10, 150)
+    lines = blur(shrink(marks), 0.4) * 0.75
+
+    dens = shadow * (1 - pen) + pen + lines * (1 - pen)
     return compose(rng, [(dens, GRAPHITE)])
 
 
