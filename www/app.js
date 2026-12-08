@@ -29,6 +29,9 @@ function normalizeBackgrounds(s) {
   return s;
 }
 const COVER_TINTS = ['#e9c4c0', '#c9dbc4', '#c3d4e4', '#ecd2b0', '#d8cbe6', '#e4d7b8', '#bfd9d6'];
+// 사진이 없을 때 고르는 표지 색과 모양
+const COVER_COLORS = [...COVER_TINTS, '#dcd9d4', '#a8a7a4', '#6e6f73', '#4b5a6c', '#7d5450'];
+const COVER_STYLES = [['plain', '기본'], ['band', '띠지'], ['frame', '테두리'], ['label', '라벨'], ['stripe', '줄무늬'], ['cloth', '양장']];
 
 let state; // 시작할 때 load()로 채움
 
@@ -153,10 +156,16 @@ function latestMemo(b) {
   return [...b.memos].sort((x, y) => (y.date + y.id).localeCompare(x.date + x.id))[0];
 }
 
+function isDarkColor(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  return lum < 0.55;
+}
 function coverHTML(b, cls = '') {
   if (b.cover) return `<div class="cover ${cls}" style="background-image:url('${b.cover}')"></div>`;
-  const tint = b.tint || COVER_TINTS[0];
-  return `<div class="cover generated ${cls}" style="background:${tint}"><span>${esc(b.title)}</span></div>`;
+  const tint = /^#[0-9a-f]{6}$/i.test(b.tint || '') ? b.tint : COVER_TINTS[0];
+  const shape = COVER_STYLES.some(([k]) => k === b.coverStyle) ? b.coverStyle : 'plain';
+  return `<div class="cover generated cv-${shape} ${isDarkColor(tint) ? 'dark' : ''} ${cls}" style="--tint:${tint}"><span>${esc(b.title)}</span></div>`;
 }
 
 const ICONS = {
@@ -460,6 +469,8 @@ function bookForm(app, id) {
   const d = b ? { ...b } : { title: '', author: '', cover: null, status: 'reading', startDate: today(), endDate: '' };
   let cover = d.cover;
   let status = d.status;
+  let tint = d.tint || COVER_TINTS[state.books.length % COVER_TINTS.length];
+  let shape = d.coverStyle || 'plain';
 
   app.innerHTML = `
     ${topbar({ backTo: b ? 'book-' + b.id : 'home' })}
@@ -470,9 +481,15 @@ function bookForm(app, id) {
         <div>
           <label class="btn light small" style="display:inline-block">표지 사진 고르기
             <input type="file" accept="image/*" id="f-cover" hidden></label>
-          <div class="hint">사진이 없으면 예쁜 색 표지를 만들어 드려요</div>
-          ${cover ? `<button class="btn small danger" id="rm-cover" style="margin-top:6px">사진 빼기</button>` : ''}
+          <div class="hint" id="cover-hint"></div>
+          <button class="btn small danger" id="rm-cover" style="margin-top:6px">사진 빼기</button>
         </div>
+      </div>
+      <div class="field" id="cover-opts">
+        <label>표지 색</label>
+        <div class="swatches" id="f-tint">${COVER_COLORS.map((c) => `<button type="button" data-v="${c}" style="background:${c}" aria-label="표지 색 ${c}"></button>`).join('')}</div>
+        <label style="margin-top:14px">표지 모양</label>
+        <div class="shapes" id="f-shape"></div>
       </div>
       <div class="field"><label>책 제목</label><input class="input" id="f-title" value="${esc(d.title)}" placeholder="제목"></div>
       <div class="field"><label>지은이</label><input class="input" id="f-author" value="${esc(d.author)}" placeholder="지은이"></div>
@@ -485,7 +502,21 @@ function bookForm(app, id) {
     </div>`;
 
   const paintCover = () => {
-    $('#cover-prev').innerHTML = coverHTML({ title: $('#f-title').value || '제목', cover, tint: d.tint || COVER_TINTS[state.books.length % COVER_TINTS.length] });
+    $('#cover-prev').innerHTML = coverHTML({ title: $('#f-title').value || '제목', cover, tint, coverStyle: shape });
+    $('#cover-opts').hidden = !!cover;
+    $('#rm-cover').hidden = !cover;
+    $('#cover-hint').textContent = cover ? '사진 표지를 쓰고 있어요' : '사진 대신 아래에서 색과 모양을 골라도 돼요';
+    [...$('#f-tint').children].forEach((el) => el.classList.toggle('on', el.dataset.v === tint));
+    $('#f-shape').innerHTML = COVER_STYLES.map(([k, n]) => `<button type="button" data-v="${k}" class="${k === shape ? 'on' : ''}">
+      ${coverHTML({ title: '', tint, coverStyle: k }, 'mini')}<span>${n}</span></button>`).join('');
+  };
+  $('#f-tint').onclick = (e) => {
+    const v = e.target.closest('button')?.dataset.v;
+    if (v) { tint = v; paintCover(); }
+  };
+  $('#f-shape').onclick = (e) => {
+    const v = e.target.closest('button')?.dataset.v;
+    if (v) { shape = v; paintCover(); }
   };
   const paintStatus = () => {
     [...$('#f-status').children].forEach((el) => el.classList.toggle('on', el.dataset.v === status));
@@ -505,13 +536,13 @@ function bookForm(app, id) {
     if (!f) return;
     cover = await resizeImage(f, 360, 0.8); paintCover();
   };
-  if ($('#rm-cover')) $('#rm-cover').onclick = () => { cover = null; paintCover(); };
+  $('#rm-cover').onclick = () => { cover = null; paintCover(); };
 
   $('#ok').onclick = () => {
     const title = $('#f-title').value.trim();
     if (!title) return toast('책 제목을 적어 주세요');
     const data = {
-      title, author: $('#f-author').value.trim(), cover, status,
+      title, author: $('#f-author').value.trim(), cover, status, tint, coverStyle: shape,
       startDate: status === 'want' ? '' : readFuzzy($('#fz-start')),
       endDate: status === 'done' ? readFuzzy($('#fz-end')) : '',
     };
@@ -519,8 +550,7 @@ function bookForm(app, id) {
       Object.assign(b, data);
       save(); toast('고쳤어요'); back('book-' + b.id);
     } else {
-      const nb = { id: uid(), createdAt: today(), memos: [], review: null,
-        tint: COVER_TINTS[state.books.length % COVER_TINTS.length], ...data };
+      const nb = { id: uid(), createdAt: today(), memos: [], review: null, ...data };
       state.books.push(nb);
       save(); toast('책장에 꽂았어요'); go('book-' + nb.id, true);
     }
@@ -714,7 +744,7 @@ async function importBackup(e) {
 function sampleData() {
   const b = (o) => ({ id: uid(), createdAt: o.startDate || daysAgo(5), memos: [], review: null, cover: null, endDate: '', ...o });
   const books = [
-    b({ title: '코스모스', author: '칼 세이건', status: 'reading', startDate: daysAgo(94), tint: COVER_TINTS[2],
+    b({ title: '코스모스', author: '칼 세이건', status: 'reading', startDate: daysAgo(94), tint: '#4b5a6c', coverStyle: 'frame',
       memos: [
         { id: 'm1', date: daysAgo(90), page: '32', text: '우리는 별의 먼지로 만들어졌다는 말, 이상하게 위로가 된다.' },
         { id: 'm2', date: daysAgo(47), page: '188', text: '알렉산드리아 도서관이 불탄 이야기에서 한참 멈춰 있었다.' },
@@ -723,16 +753,16 @@ function sampleData() {
       memos: [
         { id: 'm3', date: daysAgo(3), page: '121', text: '눈이 내리는 장면마다 숨을 고르게 된다. 천천히 읽고 싶은 책.' },
       ] }),
-    b({ title: '사피엔스', author: '유발 하라리', status: 'reading', startDate: daysAgo(160), tint: COVER_TINTS[3], memos: [
+    b({ title: '사피엔스', author: '유발 하라리', status: 'reading', startDate: daysAgo(160), tint: COVER_TINTS[3], coverStyle: 'band', memos: [
         { id: 'm4', date: daysAgo(70), page: '210', text: '농업혁명은 역사상 최대의 사기였다 — 동의하기 어렵지만 계속 생각난다.' },
       ] }),
-    b({ title: '모순', author: '양귀자', status: 'done', startDate: daysAgo(70), endDate: daysAgo(40), tint: COVER_TINTS[4],
+    b({ title: '모순', author: '양귀자', status: 'done', startDate: daysAgo(70), endDate: daysAgo(40), tint: COVER_TINTS[4], coverStyle: 'label',
       memos: [{ id: 'm5', date: daysAgo(55), page: '80', text: '인생은 탐구하면서 살아가는 것. 안진진이라는 이름이 좋다.' }],
       review: { rating: 5, date: daysAgo(39), text: '행복과 불행이 한 몸이라는 걸 이렇게 담담하게 보여주는 소설이라니.\n다 읽고 나서 한동안 내 주변 사람들을 다르게 보게 됐다. 몇 년 뒤에 다시 읽고 싶다.' } }),
-    b({ title: '데미안', author: '헤르만 헤세', status: 'done', startDate: daysAgo(200), endDate: daysAgo(150), tint: COVER_TINTS[1],
+    b({ title: '데미안', author: '헤르만 헤세', status: 'done', startDate: daysAgo(200), endDate: daysAgo(150), tint: '#7d5450', coverStyle: 'cloth',
       review: { rating: 4, date: daysAgo(150), text: '새는 알에서 나오려고 투쟁한다. 20대에 읽었을 때와 전혀 다르게 읽혔다.' } }),
     b({ title: '불편한 편의점', author: '김호연', status: 'done', startDate: '?', endDate: String(new Date().getFullYear()), createdAt: daysAgo(280), tint: COVER_TINTS[5] }),
-    b({ title: '총 균 쇠', author: '재레드 다이아몬드', status: 'paused', startDate: daysAgo(250).slice(0, 7), createdAt: daysAgo(250), tint: COVER_TINTS[6] }),
+    b({ title: '총 균 쇠', author: '재레드 다이아몬드', status: 'paused', startDate: daysAgo(250).slice(0, 7), createdAt: daysAgo(250), tint: COVER_TINTS[6], coverStyle: 'stripe' }),
     b({ title: '물고기는 존재하지 않는다', author: '룰루 밀러', status: 'want', startDate: '', tint: COVER_TINTS[1] }),
     b({ title: '이처럼 사소한 것들', author: '클레어 키건', status: 'want', startDate: '', tint: COVER_TINTS[0] }),
   ];

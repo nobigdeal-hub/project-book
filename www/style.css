@@ -87,6 +87,7 @@ button { cursor: pointer; }
 }
 .cover.generated {
   display: flex; align-items: flex-end;
+  background-color: var(--tint, #e9c4c0);
   padding: 6px; color: rgba(40, 30, 20, .8);
   font-size: 10px; line-height: 1.25; font-weight: 700;
 }
@@ -265,3 +266,40 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 32px;
   background-image: linear-gradient(45deg, transparent 50%, var(--ink-soft) 50%), linear-gradient(135deg, var(--ink-soft) 50%, transparent 50%);
   background-position: calc(100% - 18px) 52%, calc(100% - 13px) 52%; background-size: 5px 5px; background-repeat: no-repeat; }
 .dates.two { grid-template-columns: 1fr 1fr; }
+
+/* ---------- 표지 모양 ---------- */
+.cover.generated.dark { color: rgba(255, 255, 255, .92); }
+.cover.generated.dark::before { opacity: .35; }
+.cover.generated::after { content: ''; position: absolute; pointer-events: none; }
+.cover.generated span { z-index: 1; overflow-wrap: anywhere; }
+/* 띠지: 아래쪽에 종이 띠 */
+.cv-band::after { left: 0; right: 0; bottom: 8%; height: 30%; background: rgba(255, 255, 255, .55); }
+.cv-band span { margin-bottom: 11%; color: rgba(40, 30, 20, .85); }
+/* 테두리: 안쪽에 가는 선, 제목은 가운데 */
+.cv-frame { align-items: center !important; justify-content: center; text-align: center; }
+.cv-frame::after { inset: 7%; border: 1px solid currentColor; opacity: .45; border-radius: 2px; }
+/* 라벨: 위쪽에 흰 라벨 */
+.cv-label { align-items: flex-start !important; justify-content: center; padding-top: 24% !important; }
+.cv-label span { background: rgba(255, 255, 255, .88); color: rgba(40, 30, 20, .85); border-radius: 3px;
+  padding: 3px 4px; width: 84%; min-height: 22%; text-align: center; }
+/* 줄무늬 */
+.cv-stripe { background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.24) 0 5px, transparent 5px 10px); }
+.cv-stripe span { background: var(--tint); padding: 1px 3px; border-radius: 2px; }
+/* 양장: 진한 책등과 금박 줄 */
+.cv-cloth { padding-left: 22% !important; }
+.cv-cloth::after { left: 0; top: 0; bottom: 0; width: 15%;
+  background: linear-gradient(to bottom, transparent 9%, rgba(214, 186, 120, .95) 9% 10.5%, transparent 10.5% 89.5%, rgba(214, 186, 120, .95) 89.5% 91%, transparent 91%), rgba(0, 0, 0, .2); }
+.cover.mini { width: 100%; padding: 4px; }
+.cover.mini span { min-height: 0; }
+.cv-label.mini span { padding: 0; min-height: 18%; }
+
+/* 표지 고르기 */
+.swatches { display: flex; flex-wrap: wrap; gap: 9px; }
+.swatches button { width: 32px; height: 32px; border-radius: 50%; border: 2px solid rgba(255,255,255,.9);
+  box-shadow: 0 0 0 1px var(--line); padding: 0; }
+.swatches button.on { box-shadow: 0 0 0 2px var(--ink); }
+.shapes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.shapes button { border: none; background: none; padding: 4px 2px; border-radius: 10px; font-size: 11.5px; color: var(--ink-soft); }
+.shapes button > span { display: block; margin-top: 5px; }
+.shapes button.on { background: rgba(59, 53, 48, .08); color: var(--ink); font-weight: 700; }
+#cover-opts[hidden], #rm-cover[hidden] { display: none; }
