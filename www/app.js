@@ -1760,9 +1760,9 @@ function sampleData() {
         { id: 'm1', date: daysAgo(90), page: '32', text: '우리는 별의 먼지로 만들어졌다는 말, 이상하게 위로가 된다.' },
         { id: 'm2', date: daysAgo(47), page: '188', text: '알렉산드리아 도서관이 불탄 이야기에서 한참 멈춰 있었다.' },
       ] }),
-    b({ title: '작별하지 않는다', author: '한강', status: 'reading', startDate: daysAgo(21), tint: COVER_TINTS[0],
+    b({ title: '노인과 바다', author: '어니스트 헤밍웨이', status: 'reading', startDate: daysAgo(21), tint: COVER_TINTS[2],
       memos: [
-        { id: 'm3', date: daysAgo(3), page: '121', text: '눈이 내리는 장면마다 숨을 고르게 된다. 천천히 읽고 싶은 책.' },
+        { id: 'm3', date: daysAgo(3), page: '96', text: '“인간은 파멸할 수는 있어도 패배하지는 않아.” 이 문장 앞에서 한참 멈춰 있었다.' },
       ] }),
     b({ title: '사피엔스', author: '유발 하라리', status: 'reading', startDate: daysAgo(160), tint: COVER_TINTS[3], coverStyle: 'band', memos: [
         { id: 'm4', date: daysAgo(70), page: '210', text: '농업혁명은 역사상 최대의 사기였다 — 동의하기 어렵지만 계속 생각난다.' },
