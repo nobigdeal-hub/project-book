@@ -446,3 +446,6 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 32px;
   background: linear-gradient(90deg, #a8463e, #c9645a);
   clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 82%, 0 100%);
 }
+
+/* ---------- 친구에게 내 책장 보여주기 ---------- */
+.share-link { font-size: 13px; letter-spacing: 0; text-align: left; }

@@ -53,6 +53,7 @@ function save() {
     return;
   }
   if (typeof trackChanges === 'function') trackChanges();
+  if (typeof scheduleShare === 'function') scheduleShare();
 }
 function hasSaved() {
   try { return !!localStorage.getItem(STORE_KEY); } catch (e) { return false; }
@@ -198,6 +199,7 @@ wideQuery.addEventListener?.('change', () => setBackground.screen && setBackgrou
 // ---------------------------------------------------------------- router
 const routes = [
   // 화면 주소: #home, #book-<책>, #memo-<책>[-<생각>], #review-<책>, #add, #edit-<책>, #prefs, #shelf
+  //          친구가 보여 준 책장: #s-<공유 id>, #s-<공유 id>-<책>
   [/^home$/, viewHome],
   [/^book-(\w+)$/, viewBook],
   [/^memo-(\w+)(?:-(\w+))?$/, viewMemo],
@@ -206,6 +208,8 @@ const routes = [
   [/^edit-(\w+)$/, (m, app) => bookForm(app, m[1])],
   [/^prefs$/, viewSettings],
   [/^shelf$/, viewShelf],
+  [/^s-([a-z2-9]{20})$/, viewShared],
+  [/^s-([a-z2-9]{20})-(\w+)$/, viewSharedBook],
 ];
 function go(path, replace = false) {
   if (replace) location.replace('#' + path); else location.hash = path;
@@ -251,51 +255,49 @@ document.addEventListener('click', (e) => {
 });
 
 // ---------------------------------------------------------------- home
-function viewHome(_, app) {
-  setBackground('home');
-  const reading = state.books.filter((b) => b.status === 'reading')
-    .sort((a, b) => lastActivity(b).localeCompare(lastActivity(a)));
-  const paused = state.books.filter((b) => b.status === 'paused');
-  const want = state.books.filter((b) => b.status === 'want');
-  const done = state.books.filter((b) => b.status === 'done')
+// 홈의 책 목록. 친구에게 보여 주는 책장(shared)도 같은 모양으로 그린다.
+// shared 책에는 남긴 생각이 없고, 대신 마지막으로 손댄 날(last)이 들어 있다.
+function homeSections(books, { href = (b) => `#book-${b.id}`, shared = false } = {}) {
+  const activity = (b) => b.last || lastActivity(b);
+  const reading = books.filter((b) => b.status === 'reading')
+    .sort((a, b) => activity(b).localeCompare(activity(a)));
+  const paused = books.filter((b) => b.status === 'paused');
+  const want = books.filter((b) => b.status === 'want');
+  const done = books.filter((b) => b.status === 'done')
     .sort((a, b) => (approxDate(b.endDate) || '').localeCompare(approxDate(a.endDate) || ''));
   const thisYear = String(new Date().getFullYear());
   const doneThisYear = done.filter((b) => (b.endDate || '').startsWith(thisYear)).length;
+  const rating = (b) => (shared ? b.rating : b.review?.rating) || 0;
 
   const readingCard = (b) => {
-    const memo = latestMemo(b);
-    const idle = daysBetween(lastActivity(b));
-    const badge = idle >= 30 ? `<span class="badge stale">${idle}일째 쉬는 중</span>` : '';
     const started = dateKind(b.startDate) === 'unknown' ? '시작한 날 모름'
       : dateKind(b.startDate) === 'none' ? '' : `${fmtBookDate(b.startDate)} 시작`;
-    return `<a class="book-card" href="#book-${b.id}">
+    let badge = '', last = '';
+    if (!shared) {
+      const memo = latestMemo(b);
+      const idle = daysBetween(lastActivity(b));
+      if (idle >= 30) badge = `<span class="badge stale">${idle}일째 쉬는 중</span>`;
+      last = memo ? `<div class="last"><span><b>${relDays(memo.date)}</b>${esc(memo.text)}</span></div>`
+        : `<div class="last"><b>아직 남긴 생각이 없어요</b></div>`;
+    }
+    return `<a class="book-card" href="${href(b)}">
       ${coverHTML(b)}
       <div class="info">
         <h3>${esc(b.title)}</h3>
         <div class="author">${esc(b.author)}</div>
         ${started || badge ? `<div class="meta">${started} ${badge}</div>` : ''}
-        ${memo ? `<div class="last"><span><b>${relDays(memo.date)}</b>${esc(memo.text)}</span></div>`
-               : `<div class="last"><b>아직 남긴 생각이 없어요</b></div>`}
+        ${last}
       </div>
     </a>`;
   };
   const shelf = (list, cap) => list.length
-    ? `<div class="panel"><div class="shelf">${list.map((b) => `<a href="#book-${b.id}">${coverHTML(b)}<div class="cap">${cap(b)}</div></a>`).join('')}</div></div>`
+    ? `<div class="panel"><div class="shelf">${list.map((b) => `<a href="${href(b)}">${coverHTML(b)}<div class="cap">${cap(b)}</div></a>`).join('')}</div></div>`
     : '';
 
-  app.innerHTML = `
-    ${topbar({ title: 'Project Book', sub: `읽는 중 ${reading.length}권 · 올해 완독 ${doneThisYear}권`,
-      right: `<div class="top-actions"><button class="icon-btn" onclick="go('shelf')" aria-label="내 책장">${ICONS.shelf}</button>
-        <button class="icon-btn" onclick="go('prefs')" aria-label="설정">${ICONS.gear}</button></div>` })}
-
-    ${state.isSample ? `<div class="panel sample-note">
-        <div>지금 보이는 책들은 둘러보기용 <b>예시</b>예요.<br>마음껏 눌러보고, 직접 쓸 준비가 되면 지워 주세요.</div>
-        <button class="btn small" onclick="startFresh()">예시 지우고 시작하기</button>
-      </div>` : ''}
-    ${backupReminder()}
+  const html = `
     <div class="section-title">지금 읽고 있는 책 <span class="count">${reading.length}권</span></div>
     ${reading.length ? reading.map(readingCard).join('')
-      : `<div class="panel empty">읽고 있는 책이 없어요.<br>아래 + 버튼으로 책을 추가해 보세요.</div>`}
+      : `<div class="panel empty">읽고 있는 책이 없어요.${shared ? '' : '<br>아래 + 버튼으로 책을 추가해 보세요.'}</div>`}
 
     ${paused.length ? `<div class="section-title">잠시 멈춘 책 <span class="count">${paused.length}권</span></div>
       ${shelf(paused, (b) => `${esc(b.title)}`)}` : ''}
@@ -304,8 +306,26 @@ function viewHome(_, app) {
       ${shelf(want, (b) => `${esc(b.title)}`)}` : ''}
 
     <div class="section-title">다 읽은 책 <span class="count">${done.length}권</span></div>
-    ${done.length ? shelf(done, (b) => `${b.review ? `<div class="stars-mini">${'★'.repeat(b.review.rating || 0)}</div>` : ''}${esc(b.title)}`)
-      : `<div class="panel empty">완독한 책이 여기에 꽂혀요.</div>`}
+    ${done.length ? shelf(done, (b) => `${rating(b) ? `<div class="stars-mini">${'★'.repeat(rating(b))}</div>` : ''}${esc(b.title)}`)
+      : `<div class="panel empty">${shared ? '아직 다 읽은 책이 없어요.' : '완독한 책이 여기에 꽂혀요.'}</div>`}`;
+  return { html, reading: reading.length, doneThisYear };
+}
+
+function viewHome(_, app) {
+  setBackground('home');
+  const sec = homeSections(state.books);
+
+  app.innerHTML = `
+    ${topbar({ title: 'Project Book', sub: `읽는 중 ${sec.reading}권 · 올해 완독 ${sec.doneThisYear}권`,
+      right: `<div class="top-actions"><button class="icon-btn" onclick="go('shelf')" aria-label="내 책장">${ICONS.shelf}</button>
+        <button class="icon-btn" onclick="go('prefs')" aria-label="설정">${ICONS.gear}</button></div>` })}
+
+    ${state.isSample ? `<div class="panel sample-note">
+        <div>지금 보이는 책들은 둘러보기용 <b>예시</b>예요.<br>마음껏 눌러보고, 직접 쓸 준비가 되면 지워 주세요.</div>
+        <button class="btn small" onclick="startFresh()">예시 지우고 시작하기</button>
+      </div>` : ''}
+    ${backupReminder()}
+    ${sec.html}
 
     <button class="fab" onclick="go('add')" aria-label="책 추가">+</button>
   `;
@@ -902,7 +922,7 @@ function hashStr(str) { // 내용이 바뀌었는지만 알면 되는 짧은 지
 function syncItems(s = state) {
   const m = new Map();
   for (const b of s.books) m.set('book:' + b.id, b);
-  m.set('settings:main', { backgrounds: s.backgrounds });
+  m.set('settings:main', { backgrounds: s.backgrounds, share: s.share }); // share: 친구에게 보여 주는 링크 (없으면 빠짐)
   for (const [k, v] of Object.entries(s.customBgs || {})) m.set('bg:' + k, v);
   return m;
 }
@@ -955,6 +975,7 @@ function applyRemote(items) {
       else state.customBgs[it.id] = it.data;
     } else if (it.kind === 'settings' && it.data?.backgrounds) {
       state.backgrounds = { ...state.backgrounds, ...it.data.backgrounds };
+      if ('share' in it.data) state.share = it.data.share || null;
     }
     const now = syncItems().get(k);
     sync.meta[k] = { h: now === undefined ? null : hashStr(JSON.stringify(now)), t: it.updatedAt, d: 0 };
@@ -1019,7 +1040,7 @@ async function runSync({ quiet = true } = {}) {
     } finally {
       saveSync();
       syncing = null;
-      if (gotAny) refreshAfterSync();
+      if (gotAny) { refreshAfterSync(); scheduleShare(); }
       const st = $('#sync-status');
       if (st) st.textContent = syncStatusText();
       if (syncAgain) { syncAgain = false; scheduleSync(300); }
@@ -1030,7 +1051,7 @@ async function runSync({ quiet = true } = {}) {
 // 글을 쓰는 중인 화면은 건드리지 않는다
 function refreshAfterSync() {
   const path = location.hash.slice(1) || 'home';
-  if (/^(add|edit-|memo-|review-)/.test(path)) return;
+  if (/^(add|edit-|memo-|review-|s-)/.test(path)) return;
   render();
   if (path !== 'prefs') toast('다른 기기의 기록을 받아왔어요');
 }
@@ -1099,8 +1120,313 @@ function stopSync() {
 }
 
 if (SERVER) {
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') scheduleSync(200); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { scheduleSync(200); scheduleShare(); } });
   window.addEventListener('online', () => scheduleSync(500));
+}
+
+// ---------------------------------------------------------------- 친구에게 내 책장 보여주기
+// 링크(#s-<공유 id>)를 받은 친구는 내 홈 화면을 그대로 보되, 보기만 할 수 있다.
+// 서버에는 책의 제목·지은이·표지(작게)·날짜·별점만 올린다. 남긴 생각은 올리지 않는다.
+// state.share = { id, key, name }: id 는 링크에 들어가고, key 는 이 책장 주인만 아는 열쇠.
+// 연동 중이면 다른 기기도 같은 링크를 이어서 고친다 (설정 항목에 함께 실려 감).
+const SHARE_META_KEY = 'projectbook.sharemeta'; // 서버에 무엇을 올려 두었는지 (이 기기에만)
+let shareMeta = loadShareMeta();
+function loadShareMeta() {
+  try { return JSON.parse(localStorage.getItem(SHARE_META_KEY) || 'null') || { id: '', h: {} }; }
+  catch (e) { return { id: '', h: {} }; }
+}
+function saveShareMeta() {
+  try { localStorage.setItem(SHARE_META_KEY, JSON.stringify(shareMeta)); } catch (e) { /* */ }
+}
+function randomText(abc, n) {
+  return [...crypto.getRandomValues(new Uint8Array(n))].map((x) => abc[x % abc.length]).join('');
+}
+function shareUrl(id = state.share?.id) {
+  return location.href.split('#')[0] + '#s-' + id;
+}
+// 친구에게 보이는 책 한 권 (표지는 아직 원래 크기)
+function shareSource(b) {
+  return {
+    id: b.id, title: b.title, author: b.author, status: b.status,
+    startDate: b.startDate || '', endDate: b.endDate || '', createdAt: b.createdAt || '', last: lastActivity(b),
+    cover: b.cover || null, tint: b.tint || '', coverStyle: b.coverStyle || '', rating: b.review?.rating || 0,
+  };
+}
+// 폰에 저장된 표지 사진은 작게 줄여서 올린다 (홈에서 보이는 크기면 충분)
+const smallCovers = new Map();
+async function smallCover(cover) {
+  if (!cover || !cover.startsWith('data:image/')) return cover;
+  const k = hashStr(cover);
+  if (!smallCovers.has(k)) {
+    try { smallCovers.set(k, await resizeImage(await (await fetch(cover)).blob(), 200, 0.72)); }
+    catch (e) { smallCovers.set(k, null); }
+  }
+  return smallCovers.get(k);
+}
+function shareHead() {
+  const bg = state.backgrounds.home;
+  return { name: state.share?.name || '', bg: BG_PRESETS.some((p) => p.id === bg) ? bg : '' };
+}
+
+async function callShare(method, id, key, body) {
+  let res;
+  try {
+    res = await fetch(SERVER + '/share/' + id, {
+      method,
+      headers: { ...(key ? { Authorization: 'Bearer ' + key } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+      cache: 'no-store',
+    });
+  } catch (e) { throw new Error('서버에 연결하지 못했어요. 인터넷을 확인해 주세요'); }
+  let data = {};
+  try { data = await res.json(); } catch (e) { /* */ }
+  if (!res.ok) { const err = new Error(data.error || `서버 오류 (${res.status})`); err.status = res.status; throw err; }
+  return data;
+}
+
+let sharing = null, shareAgain = false, shareTimer = 0;
+function scheduleShare(ms = 3000) {
+  if (!SERVER || !state.share) return;
+  clearTimeout(shareTimer);
+  shareTimer = setTimeout(() => runShare().catch(() => {}), ms);
+}
+// 바뀐 책만 골라 올린다. 지운 책은 서버가 알아서 뺀다 (ids 에 없는 책).
+async function runShare({ quiet = true } = {}) {
+  if (!SERVER || !state.share) return;
+  if (sharing) { shareAgain = true; return sharing; }
+  sharing = (async () => {
+    try {
+      const sh = state.share;
+      if (shareMeta.id !== sh.id) shareMeta = { id: sh.id, h: {} };
+      const books = state.isSample ? [] : state.books;
+      const ids = books.map((b) => b.id);
+      const want = new Map(books.map((b) => [b.id, hashStr(JSON.stringify(shareSource(b)))]));
+      const head = shareHead();
+      const headHash = hashStr(JSON.stringify([head, ids]));
+      let dirty = books.filter((b) => shareMeta.h[b.id] !== want.get(b.id));
+      if (!dirty.length && shareMeta.head === headHash) return;
+      do {
+        const part = dirty.slice(0, 40);
+        dirty = dirty.slice(40);
+        const out = await Promise.all(part.map(async (b) => ({ ...shareSource(b), cover: await smallCover(b.cover) })));
+        await callShare('PUT', sh.id, sh.key, { ...head, ids, books: out });
+        if (state.share?.id !== sh.id) return; // 그새 링크를 껐다
+        for (const b of part) shareMeta.h[b.id] = want.get(b.id);
+        saveShareMeta();
+      } while (dirty.length);
+      for (const k in shareMeta.h) if (!want.has(k)) delete shareMeta.h[k];
+      shareMeta.head = headHash;
+      shareMeta.error = '';
+      shareMeta.at = Date.now();
+    } catch (err) {
+      shareMeta.error = err.message;
+      if (!quiet) toast(err.message);
+      throw err;
+    } finally {
+      saveShareMeta();
+      sharing = null;
+      const st = $('#share-status');
+      if (st) st.textContent = shareStatusText();
+      if (shareAgain) { shareAgain = false; scheduleShare(300); }
+    }
+  })();
+  return sharing;
+}
+
+async function startShare(name) {
+  if (state.isSample) return toast('예시 책을 지우고 내 책을 넣은 뒤에 만들 수 있어요');
+  const abc = 'abcdefghijkmnpqrstuvwxyz23456789';
+  const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  state.share = { id: randomText(abc, 20), key: randomText(ABC, 40), name: String(name || '').trim().slice(0, 30) };
+  shareMeta = { id: state.share.id, h: {} };
+  save();
+  clearTimeout(shareTimer);
+  try {
+    await runShare({ quiet: false });
+    toast('링크를 만들었어요. 친구에게 보내 보세요');
+    return true;
+  } catch (e) {
+    // 처음 올리기에 실패하면 링크를 만들지 않은 걸로 되돌린다
+    state.share = null; save();
+    return false;
+  }
+}
+async function stopShare() {
+  const sh = state.share;
+  if (!sh) return;
+  try { await callShare('DELETE', sh.id, sh.key); }
+  catch (e) { if (e.status !== 403) return toast(e.message); }
+  state.share = null;
+  shareMeta = { id: '', h: {} };
+  saveShareMeta();
+  save();
+  toast('링크를 껐어요. 이제 친구에게 보이지 않아요');
+}
+async function sendShareLink() {
+  const url = shareUrl();
+  const title = state.share?.name ? `${state.share.name}의 책장` : '내 책장';
+  if (navigator.share) {
+    try { await navigator.share({ title, text: `${title}을 구경해 보세요`, url }); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  await copyText(url, '#share-link');
+}
+async function copyText(text, el) {
+  try { await navigator.clipboard.writeText(text); toast('링크를 복사했어요'); }
+  catch (e) {
+    const r = document.createRange(); r.selectNodeContents($(el));
+    getSelection().removeAllRanges(); getSelection().addRange(r);
+    toast('링크를 길게 눌러 복사해 주세요');
+  }
+}
+function shareStatusText() {
+  return sharing ? '친구 책장에 반영하는 중…'
+    : shareMeta.error ? `반영이 안 됐어요: ${shareMeta.error}`
+    : shareMeta.at ? `마지막 반영: ${agoText(shareMeta.at)}` : '';
+}
+function sharePanelHTML() {
+  const intro = `링크를 받은 친구는 <b>내 홈 화면</b>을 그대로 볼 수 있어요. 보이는 건 책 <b>표지·제목·지은이·날짜·별점</b>뿐이고, 남긴 생각은 보이지 않아요. 친구는 보기만 할 수 있어요.`;
+  if (!state.share) {
+    return `<div class="section-title">친구에게 내 책장 보여주기</div>
+      <div class="panel">
+        <div style="font-size:14px;margin-bottom:12px">${intro}</div>
+        <input class="input" id="share-name" maxlength="30" autocomplete="off" placeholder="친구에게 보일 내 이름 (안 써도 돼요)">
+        <button class="btn" id="share-new" style="width:100%;margin-top:10px">공유 링크 만들기</button>
+      </div>`;
+  }
+  return `<div class="section-title">친구에게 내 책장 보여주기</div>
+    <div class="panel">
+      <div style="font-size:14px;margin-bottom:10px">${intro} 책을 고치면 친구 화면에도 저절로 반영돼요.</div>
+      <div class="sync-code share-link" id="share-link">${esc(shareUrl())}</div>
+      <div class="hint" style="margin:8px 0 12px" id="share-status">${esc(shareStatusText())}</div>
+      <div class="actions" style="margin-top:0">
+        <button class="btn light" id="share-copy">링크 복사</button>
+        <button class="btn" id="share-send">링크 보내기</button>
+      </div>
+      <form class="search-row" id="share-rename" style="margin-top:14px">
+        <input class="input" id="share-name" maxlength="30" autocomplete="off" placeholder="친구에게 보일 내 이름" value="${esc(state.share.name || '')}">
+        <button class="btn small light" type="submit">이름 바꾸기</button>
+      </form>
+      <button class="btn light" id="share-stop" style="width:100%;margin-top:12px">링크 끄기</button>
+      <div class="hint">링크를 끄면 이미 받은 친구도 더 볼 수 없어요. 다시 만들면 새 링크가 생겨요.</div>
+    </div>`;
+}
+function bindSharePanel(paint) {
+  if (!SERVER) return;
+  const btn = $('#share-new');
+  if (btn) btn.onclick = async () => {
+    btn.disabled = true; btn.textContent = '만드는 중…';
+    await startShare($('#share-name').value);
+    paint();
+  };
+  if ($('#share-copy')) $('#share-copy').onclick = () => copyText(shareUrl(), '#share-link');
+  if ($('#share-send')) $('#share-send').onclick = sendShareLink;
+  if ($('#share-rename')) $('#share-rename').onsubmit = async (e) => {
+    e.preventDefault();
+    $('#share-name').blur();
+    state.share = { ...state.share, name: $('#share-name').value.trim().slice(0, 30) };
+    save();
+    try { await runShare({ quiet: false }); toast('이름을 바꿨어요'); } catch (err) { /* */ }
+    paint();
+  };
+  if ($('#share-stop')) $('#share-stop').onclick = async () => {
+    if (!(await ask('링크를 끌까요? 링크를 받은 친구도 더 이상 내 책장을 볼 수 없어요.', '끄기'))) return;
+    await stopShare(); paint();
+  };
+}
+
+// 친구가 링크를 열었을 때: 그 사람의 홈 화면을 보기 전용으로
+const sharedCache = {};
+// 링크로 받은 책은 남이 만든 것이라 하나하나 모양을 확인하고 쓴다
+function cleanSharedBook(b) {
+  const str = (v, n = 200) => (typeof v === 'string' ? v.slice(0, n) : '');
+  const date = (v) => (/^(\d{4}(-\d{2}(-\d{2})?)?|\?)?$/.test(str(v)) ? str(v) : '');
+  const book = {
+    id: str(b?.id, 80), title: str(b?.title) || '(제목 없음)', author: str(b?.author),
+    status: STATUS_LABEL[b?.status] ? b.status : 'want',
+    startDate: date(b?.startDate), endDate: date(b?.endDate), createdAt: dateKind(b?.createdAt) === 'day' ? b.createdAt : '',
+    cover: typeof b?.cover === 'string' && safeUrl(b.cover) ? b.cover : null,
+    tint: str(b?.tint, 7), coverStyle: str(b?.coverStyle, 10), rating: Math.max(0, Math.min(5, Math.round(+b?.rating) || 0)),
+    memos: [],
+  };
+  book.last = dateKind(b?.last) === 'day' ? b.last : (approxDate(book.startDate) || book.createdAt || '0000-00-00');
+  return /^\w+$/.test(book.id) ? book : null;
+}
+async function loadShared(id) {
+  const raw = await callShare('GET', id);
+  const data = {
+    name: typeof raw.name === 'string' ? raw.name.slice(0, 30) : '', bg: raw.bg, updatedAt: raw.updatedAt,
+    books: (Array.isArray(raw.books) ? raw.books : []).map(cleanSharedBook).filter(Boolean),
+  };
+  sharedCache[id] = data;
+  return data;
+}
+function sharedBg(data) {
+  const v = BG_PRESETS.some((p) => p.id === data?.bg) ? data.bg : (state.backgrounds.home || DEFAULT_BG.home);
+  const url = state.customBgs[v] || `bg/${v}${wideQuery.matches ? '-wide' : ''}.jpg`;
+  $('#bg').style.backgroundImage = `url('${url}')`;
+}
+function sharedTitle(data) {
+  return data.name ? `${esc(data.name)}의 책장` : '친구의 책장';
+}
+function viewShared(m, app) {
+  const id = m[1];
+  const paint = (data) => {
+    if (location.hash.slice(1) !== 's-' + id) return; // 그새 다른 화면으로 갔다
+    sharedBg(data);
+    const sec = homeSections(data.books, { href: (b) => `#s-${id}-${b.id}`, shared: true });
+    app.innerHTML = `
+      ${topbar({ title: sharedTitle(data), sub: `읽는 중 ${sec.reading}권 · 올해 완독 ${sec.doneThisYear}권`,
+        right: `<button class="btn small light" onclick="go('home')">내 기록</button>` })}
+      <div class="panel sample-note"><div>${data.name ? esc(data.name) + '님이' : '친구가'} 보여 준 책장이에요. 구경만 할 수 있어요.</div></div>
+      ${sec.html}`;
+  };
+  const fail = (err) => {
+    if (location.hash.slice(1) !== 's-' + id) return;
+    app.innerHTML = `${topbar({ title: '친구의 책장', right: `<button class="btn small light" onclick="go('home')">내 기록</button>` })}
+      <div class="panel empty">${err.status === 404 ? '링크가 꺼졌거나 없는 책장이에요.' : esc(err.message)}</div>`;
+  };
+  const cached = sharedCache[id];
+  if (cached) paint(cached);
+  else {
+    sharedBg(null);
+    app.innerHTML = `${topbar({ title: '친구의 책장' })}<div class="panel empty">책장을 불러오는 중이에요…</div>`;
+  }
+  if (!SERVER) return fail(new Error('이 앱은 서버 없이 설정돼 있어서 열 수 없어요'));
+  loadShared(id).then((data) => { if (!cached || cached.updatedAt !== data.updatedAt) paint(data); })
+    .catch((err) => { if (!cached) fail(err); });
+}
+async function viewSharedBook(m, app) {
+  const [, id, bookId] = m;
+  let data = sharedCache[id];
+  if (!data) {
+    app.innerHTML = `${topbar({ backTo: 's-' + id })}<div class="panel empty">불러오는 중이에요…</div>`;
+    try { data = await loadShared(id); } catch (e) { return go('s-' + id, true); }
+    if (location.hash.slice(1) !== `s-${id}-${bookId}`) return;
+  }
+  const b = data.books.find((x) => x.id === bookId);
+  if (!b) return go('s-' + id, true);
+  sharedBg(data);
+  const span = b.status === 'done' && dateKind(b.startDate) === 'day' && dateKind(b.endDate) === 'day'
+    ? (daysBetween(b.startDate, b.endDate) + 1) + '일' : '';
+  app.innerHTML = `
+    ${topbar({ backTo: 's-' + id, title: '', sub: sharedTitle(data) })}
+    <div class="panel">
+      <div class="detail-head">
+        ${coverHTML(b, 'lg')}
+        <div>
+          <h1>${esc(b.title)}</h1>
+          <div class="author">${esc(b.author)}</div>
+          <span class="status-chip status-${esc(b.status)}">${STATUS_LABEL[b.status] || ''}</span>
+          ${b.status === 'done' && b.rating ? `<div class="stars-mini" style="font-size:16px;margin-top:8px">${stars(b.rating)}</div>` : ''}
+        </div>
+      </div>
+      <div class="dates${span ? '' : ' two'}">
+        <div><div class="k">시작한 날</div><div class="v">${fmtBookDate(b.startDate, true)}</div></div>
+        <div><div class="k">다 읽은 날</div><div class="v">${fmtBookDate(b.endDate, true)}</div></div>
+        ${span ? `<div><div class="k">다 읽는 데</div><div class="v">${span}</div></div>` : ''}
+      </div>
+    </div>`;
 }
 
 // ---------------------------------------------------------------- settings
@@ -1210,6 +1536,7 @@ function viewSettings(_, app) {
       </div>
 
       ${SERVER ? syncPanelHTML() : kakaoPanelHTML()}
+      ${SERVER ? sharePanelHTML() : ''}
 
       <div class="section-title">기록 지키기</div>
       <div class="panel">
@@ -1227,7 +1554,7 @@ function viewSettings(_, app) {
         <div style="font-size:14px;margin-bottom:12px">책과 기록, 배경 설정을 모두 지우고 처음 상태로 돌아가요.</div>
         <button class="btn danger" id="wipe" style="width:100%">모든 기록 지우기</button>
       </div>
-      <div class="hint" style="text-align:center">Project Book · v0.5</div>`;
+      <div class="hint" style="text-align:center">Project Book · v0.6</div>`;
 
     $('#tabs').onclick = (e) => {
       const v = e.target.closest('button')?.dataset.v;
@@ -1259,6 +1586,7 @@ function viewSettings(_, app) {
     };
     $('#export').onclick = async () => { await exportBackup(); paint(); };
     bindSyncPanel(paint);
+    bindSharePanel(paint);
     if ($('#kakao-save')) $('#kakao-save').onclick = async () => {
       const key = $('#kakao-key').value.trim();
       if (!key) { setKakaoKey(''); toast('키를 지웠어요'); return paint(); }
@@ -1275,7 +1603,8 @@ function viewSettings(_, app) {
     $('#wipe').onclick = async () => {
       if (!(await ask(sync.code ? '모든 책과 기록을 지울까요? 연동된 다른 기기에서도 지워지고, 되돌릴 수 없어요.'
         : '모든 책과 기록을 지울까요? 되돌릴 수 없어요.'))) return;
-      state = { version: 1, isSample: false, books: [], backgrounds: { ...DEFAULT_BG }, customBgs: {} };
+      if (state.share) callShare('DELETE', state.share.id, state.share.key).catch(() => {}); // 친구에게 보이던 책장도 끈다
+      state = { version: 1, isSample: false, books: [], backgrounds: { ...DEFAULT_BG }, customBgs: {}, share: sync.code ? null : undefined };
       save(); toast('깨끗해졌어요'); go('home', true);
     };
   };
@@ -1390,6 +1719,7 @@ state = load();
 if (!hasSaved()) save();
 render();
 scheduleSync(300);
+scheduleShare(1500);
 fillSampleCovers();
 
 // 웹앱: 오프라인에서도 열리게 하고, 브라우저가 기록을 함부로 지우지 않도록 요청

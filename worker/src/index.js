@@ -2,6 +2,9 @@
  *
  * GET  /search?q=...   카카오 책 검색을 대신 해 준다. 카카오 키는 이 서버에만 있다.
  * POST /sync           연동 코드로 기기 사이의 기록을 주고받는다.
+ * GET  /share/:id      친구에게 보여 주는 읽기 전용 책장을 돌려준다 (링크만 있으면 누구나).
+ * PUT  /share/:id      공유 책장을 만들거나 고친다 (만든 기기의 열쇠가 있어야).
+ * DELETE /share/:id    공유 책장을 지운다 (만든 기기의 열쇠가 있어야).
  *
  * 연동 코드는 서버에 그대로 저장하지 않고, 해시(SHA-256)만 계정 이름으로 쓴다.
  */
@@ -15,6 +18,11 @@ const MAX_ITEMS_PER_ACCOUNT = 5000;
 const MAX_CHANGES_PER_REQUEST = 200;
 const PAGE = 300;                     // 한 번에 돌려줄 항목 수 (한 묶음은 최대 200개라 항상 하나 이상 들어감)
 const KINDS = new Set(['book', 'settings', 'bg']);
+const SHARE_ID = /^[a-z2-9]{20}$/;
+const SHARE_KEY = /^[A-Za-z0-9]{32,64}$/;
+const MAX_SHARE_BOOK_BYTES = 200_000;  // 표지는 작게 줄여서 올리니 넉넉하다
+const MAX_SHARE_BOOKS = 5000;
+const MAX_SHARE_BOOKS_PER_REQUEST = 100;
 
 export default {
   async fetch(request, env, ctx) {
@@ -22,7 +30,7 @@ export default {
     const allowed = ALLOWED_ORIGINS.includes(origin);
     const cors = allowed ? {
       'Access-Control-Allow-Origin': origin,
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+      'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
       'Access-Control-Allow-Headers': 'Authorization, Content-Type',
       'Access-Control-Max-Age': '86400',
       Vary: 'Origin',
@@ -39,6 +47,14 @@ export default {
     try {
       if (url.pathname === '/search' && request.method === 'GET') return await search(url, env, ctx, json);
       if (url.pathname === '/sync' && request.method === 'POST') return await sync(request, env, json);
+      const sm = url.pathname.match(/^\/share\/([^/]+)$/);
+      if (sm) {
+        const id = sm[1];
+        if (!SHARE_ID.test(id)) return json({ error: '링크가 올바르지 않아요' }, 404);
+        if (request.method === 'GET') return await shareGet(id, env, json);
+        if (request.method === 'PUT') return await sharePut(id, request, env, json);
+        if (request.method === 'DELETE') return await shareDelete(id, request, env, json);
+      }
       if (url.pathname === '/' ) return json({ ok: true, service: 'project-book' });
       return json({ error: 'not found' }, 404);
     } catch (err) {
@@ -146,4 +162,76 @@ async function sync(request, env, json) {
     kind: r.kind, id: r.id, updatedAt: r.updated_at, deleted: !!r.deleted, data: r.data ? JSON.parse(r.data) : null,
   }));
   return json({ rev: cursor, more, items });
+}
+
+// ------------------------------------------------------------------ 친구에게 보여 주는 책장
+async function shareOwner(request) {
+  const key = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim();
+  if (!SHARE_KEY.test(key)) return null;
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('project-book-share:' + key));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function shareGet(id, env, json) {
+  const db = env.DB;
+  const head = await db.prepare('SELECT name, bg, updated_at FROM shares WHERE id = ?').bind(id).first();
+  if (!head) return json({ error: '꺼졌거나 없는 링크예요' }, 404);
+  const { results } = await db.prepare('SELECT data FROM share_books WHERE share = ?').bind(id).all();
+  const res = json({ name: head.name || '', bg: head.bg || '', updatedAt: head.updated_at, books: results.map((r) => JSON.parse(r.data)) });
+  res.headers.set('Cache-Control', 'no-store');
+  return res;
+}
+
+/* 요청: { name, bg, ids: [지금 책장의 모든 책 id], books: [바뀐 책들] }
+ * ids 에 없는 책은 공유 책장에서 뺀다. */
+async function sharePut(id, request, env, json) {
+  const owner = await shareOwner(request);
+  if (!owner) return json({ error: '열쇠가 올바르지 않아요' }, 401);
+  let body;
+  try { body = await request.json(); } catch { return json({ error: 'bad json' }, 400); }
+  const ids = Array.isArray(body.ids) ? body.ids : [];
+  const books = Array.isArray(body.books) ? body.books : [];
+  if (ids.length > MAX_SHARE_BOOKS) return json({ error: '책이 너무 많아요' }, 413);
+  if (books.length > MAX_SHARE_BOOKS_PER_REQUEST) return json({ error: 'too many books' }, 413);
+  if (!ids.every((x) => typeof x === 'string' && /^\w{1,80}$/.test(x))) return json({ error: 'bad ids' }, 400);
+  const idSet = new Set(ids);
+  const rows = [];
+  for (const b of books) {
+    if (!b || typeof b.id !== 'string' || !idSet.has(b.id)) return json({ error: 'bad book' }, 400);
+    const data = JSON.stringify(b);
+    if (data.length > MAX_SHARE_BOOK_BYTES) return json({ error: '표지가 너무 커요', id: b.id }, 413);
+    rows.push([b.id, data]);
+  }
+  const name = String(body.name || '').slice(0, 30);
+  const bg = /^[a-z]{1,20}$/.test(body.bg || '') ? body.bg : '';
+
+  const db = env.DB;
+  const found = await db.prepare('SELECT owner FROM shares WHERE id = ?').bind(id).first('owner');
+  if (found && found !== owner) return json({ error: '이 링크를 고칠 수 없어요' }, 403);
+  const now = Date.now();
+  const stmts = [
+    db.prepare(`INSERT INTO shares (id, owner, name, bg, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (id) DO UPDATE SET name = excluded.name, bg = excluded.bg, updated_at = excluded.updated_at
+      WHERE shares.owner = excluded.owner`).bind(id, owner, name, bg, now, new Date().toISOString()),
+    db.prepare('DELETE FROM share_books WHERE share = ? AND id NOT IN (SELECT value FROM json_each(?))').bind(id, JSON.stringify(ids)),
+  ];
+  const upsert = db.prepare(`INSERT INTO share_books (share, id, data) VALUES (?, ?, ?)
+    ON CONFLICT (share, id) DO UPDATE SET data = excluded.data`);
+  for (const [bid, data] of rows) stmts.push(upsert.bind(id, bid, data));
+  await db.batch(stmts);
+  return json({ ok: true, updatedAt: now });
+}
+
+async function shareDelete(id, request, env, json) {
+  const owner = await shareOwner(request);
+  if (!owner) return json({ error: '열쇠가 올바르지 않아요' }, 401);
+  const db = env.DB;
+  const found = await db.prepare('SELECT owner FROM shares WHERE id = ?').bind(id).first('owner');
+  if (!found) return json({ ok: true });
+  if (found !== owner) return json({ error: '이 링크를 끌 수 없어요' }, 403);
+  await db.batch([
+    db.prepare('DELETE FROM share_books WHERE share = ?').bind(id),
+    db.prepare('DELETE FROM shares WHERE id = ?').bind(id),
+  ]);
+  return json({ ok: true });
 }
