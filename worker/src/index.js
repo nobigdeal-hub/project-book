@@ -5,6 +5,9 @@
  * GET  /share/:id      친구에게 보여 주는 읽기 전용 책장을 돌려준다 (링크만 있으면 누구나).
  * PUT  /share/:id      공유 책장을 만들거나 고친다 (만든 기기의 열쇠가 있어야).
  * DELETE /share/:id    공유 책장을 지운다 (만든 기기의 열쇠가 있어야).
+ * GET  /auth/kakao/start     카카오 로그인 화면으로 보낸다.
+ * GET  /auth/kakao/callback  카카오에서 돌아오면 한 번짜리 표를 들려 앱으로 돌려보낸다.
+ * POST /auth/claim           표를 내면 그 카카오 계정에 묶인 연동 코드를 돌려준다 (없으면 묶는다).
  *
  * 연동 코드는 서버에 그대로 저장하지 않고, 해시(SHA-256)만 계정 이름으로 쓴다.
  */
@@ -39,11 +42,20 @@ export default {
       status, headers: { 'Content-Type': 'application/json; charset=utf-8', ...cors },
     });
 
+    const url = new URL(request.url);
+    // 카카오 로그인 화면을 오가는 두 주소는 앱이 아니라 브라우저 이동으로 들어온다
+    try {
+      if (url.pathname === '/auth/kakao/start' && request.method === 'GET') return await loginStart(url, env);
+      if (url.pathname === '/auth/kakao/callback' && request.method === 'GET') return await loginCallback(url, env);
+    } catch (err) {
+      console.error(err);
+      return new Response('로그인 중에 문제가 생겼어요. 앱으로 돌아가 다시 시도해 주세요.', { status: 500, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    }
+
     if (request.method === 'OPTIONS') return new Response(null, { status: allowed ? 204 : 403, headers: cors });
     // 다른 사이트에서 이 서버를 마음대로 쓰지 못하게
     if (!allowed) return json({ error: 'origin not allowed' }, 403);
 
-    const url = new URL(request.url);
     try {
       if (url.pathname === '/search' && request.method === 'GET') return await search(url, env, ctx, json);
       if (url.pathname === '/sync' && request.method === 'POST') return await sync(request, env, json);
@@ -55,7 +67,8 @@ export default {
         if (request.method === 'PUT') return await sharePut(id, request, env, json);
         if (request.method === 'DELETE') return await shareDelete(id, request, env, json);
       }
-      if (url.pathname === '/' ) return json({ ok: true, service: 'project-book' });
+      if (url.pathname === '/auth/claim' && request.method === 'POST') return await loginClaim(request, env, json);
+      if (url.pathname === '/' ) return json({ ok: true, service: 'project-book', login: loginReady(env) });
       return json({ error: 'not found' }, 404);
     } catch (err) {
       console.error(err);
@@ -234,4 +247,137 @@ async function shareDelete(id, request, env, json) {
     db.prepare('DELETE FROM shares WHERE id = ?').bind(id),
   ]);
   return json({ ok: true });
+}
+
+// ------------------------------------------------------------------ 카카오 로그인
+// 카카오 계정 하나에 연동 코드 하나를 묶어 둔다. 크롬 기록이 지워지거나 폰을 바꿔도
+// 다시 로그인하면 같은 연동 코드를 돌려받아 책장을 되살린다.
+// 필요한 서버 비밀값: KAKAO_LOGIN_KEY(로그인용 REST API 키), LOGIN_SECRET(이 서버만 아는 긴 글자)
+//                   KAKAO_LOGIN_SECRET(카카오 클라이언트 시크릿, 켜 두었다면)
+// LOGIN_SECRET 을 바꾸면 묶어 둔 코드를 못 읽게 되니 절대 바꾸지 않는다.
+const TICKET_MS = 5 * 60 * 1000;
+const enc = new TextEncoder();
+const loginReady = (env) => !!(env.KAKAO_LOGIN_KEY && env.LOGIN_SECRET);
+const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+async function hmacKey(env) {
+  return crypto.subtle.importKey('raw', enc.encode('hmac:' + env.LOGIN_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+}
+async function hmac(env, text) {
+  return crypto.subtle.sign('HMAC', await hmacKey(env), enc.encode(text));
+}
+async function aesKey(env) {
+  const raw = await crypto.subtle.digest('SHA-256', enc.encode('aes:' + env.LOGIN_SECRET));
+  return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+}
+async function encryptText(env, text) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await aesKey(env), enc.encode(text));
+  return b64u(iv) + '.' + b64u(ct);
+}
+async function decryptText(env, s) {
+  const [iv, ct] = s.split('.');
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64u(iv) }, await aesKey(env), unb64u(ct));
+  return new TextDecoder().decode(pt);
+}
+function allowedReturn(ret) {
+  try {
+    const u = new URL(ret);
+    return ALLOWED_ORIGINS.includes(u.origin) ? u.origin + u.pathname + u.search : null;
+  } catch { return null; }
+}
+function back(ret, frag) {
+  return new Response(null, { status: 302, headers: { Location: ret + '#' + frag, 'Cache-Control': 'no-store' } });
+}
+
+// 앱 → 여기 → 카카오 로그인 화면
+async function loginStart(url, env) {
+  const ret = allowedReturn(url.searchParams.get('return') || '');
+  if (!ret) return new Response('잘못된 요청이에요', { status: 400 });
+  const nonce = url.searchParams.get('nonce') || '';
+  if (!/^[A-Za-z0-9]{16,64}$/.test(nonce)) return new Response('잘못된 요청이에요', { status: 400 });
+  if (!loginReady(env)) return back(ret, 'login-fail.notready');
+  const body = b64u(enc.encode(JSON.stringify({ r: ret, n: nonce, e: Date.now() + 15 * 60 * 1000 })));
+  const state = body + '.' + b64u(await hmac(env, 'state:' + body));
+  const auth = new URL((env.KAKAO_AUTH || 'https://kauth.kakao.com') + '/oauth/authorize');
+  auth.searchParams.set('client_id', env.KAKAO_LOGIN_KEY);
+  auth.searchParams.set('redirect_uri', url.origin + '/auth/kakao/callback');
+  auth.searchParams.set('response_type', 'code');
+  auth.searchParams.set('state', state);
+  return new Response(null, { status: 302, headers: { Location: auth.toString(), 'Cache-Control': 'no-store' } });
+}
+
+// 카카오 → 여기 → 앱 (#login-<표>.<nonce>)
+async function loginCallback(url, env) {
+  if (!loginReady(env)) return new Response('로그인 준비가 아직 안 됐어요', { status: 503 });
+  const [body, sig] = (url.searchParams.get('state') || '').split('.');
+  if (!body || !sig || sig !== b64u(await hmac(env, 'state:' + body))) return new Response('잘못된 요청이에요', { status: 400 });
+  const st = JSON.parse(new TextDecoder().decode(unb64u(body)));
+  const ret = allowedReturn(st.r);
+  if (!ret || !(st.e > Date.now())) return new Response('로그인 시간이 지났어요. 앱으로 돌아가 다시 시도해 주세요.', { status: 400, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+  if (url.searchParams.get('error')) return back(ret, 'login-fail.cancel');
+  const code = url.searchParams.get('code');
+  if (!code) return back(ret, 'login-fail.kakao');
+
+  // 받은 인가 코드로 토큰을 받고, 토큰으로 카카오 회원번호를 알아낸다
+  const form = new URLSearchParams({
+    grant_type: 'authorization_code', client_id: env.KAKAO_LOGIN_KEY,
+    redirect_uri: url.origin + '/auth/kakao/callback', code,
+  });
+  if (env.KAKAO_LOGIN_SECRET) form.set('client_secret', env.KAKAO_LOGIN_SECRET);
+  const tokRes = await fetch((env.KAKAO_AUTH || 'https://kauth.kakao.com') + '/oauth/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=utf-8' }, body: form,
+  });
+  const tok = await tokRes.json().catch(() => ({}));
+  if (!tokRes.ok || !tok.access_token) { console.error('kakao token', tokRes.status, tok.error, tok.error_code); return back(ret, 'login-fail.kakao'); }
+  const meRes = await fetch((env.KAKAO_USER_API || 'https://kapi.kakao.com') + '/v2/user/me', {
+    headers: { Authorization: 'Bearer ' + tok.access_token },
+  });
+  const me = await meRes.json().catch(() => ({}));
+  if (!meRes.ok || !me.id) { console.error('kakao me', meRes.status); return back(ret, 'login-fail.kakao'); }
+
+  const user = hex(await hmac(env, 'kakao:' + me.id));
+  const ticket = b64u(crypto.getRandomValues(new Uint8Array(24)));
+  const tid = hex(await crypto.subtle.digest('SHA-256', enc.encode(ticket)));
+  const now = Date.now();
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM login_tickets WHERE expires < ?').bind(now),
+    env.DB.prepare('INSERT INTO login_tickets (id, user, expires) VALUES (?, ?, ?)').bind(tid, user, now + TICKET_MS),
+  ]);
+  return back(ret, 'login-' + ticket + '.' + st.n);
+}
+
+function newSyncCode() {
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const s = [...crypto.getRandomValues(new Uint8Array(16))].map((x) => abc[x % 32]).join('');
+  return `PB-${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8, 12)}-${s.slice(12, 16)}`;
+}
+
+/* 요청: { ticket }  (+ 이 기기가 이미 연동 중이면 Authorization: Bearer <연동 코드>)
+ * 응답: { code, linked }  linked: 이번에 처음 이 카카오 계정에 코드를 묶었으면 true */
+async function loginClaim(request, env, json) {
+  if (!loginReady(env)) return json({ error: '로그인 준비가 아직 안 됐어요' }, 503);
+  let body;
+  try { body = await request.json(); } catch { return json({ error: 'bad json' }, 400); }
+  const ticket = String(body.ticket || '');
+  if (!/^[A-Za-z0-9_-]{20,64}$/.test(ticket)) return json({ error: '로그인을 다시 해 주세요' }, 401);
+  const tid = hex(await crypto.subtle.digest('SHA-256', enc.encode(ticket)));
+  const db = env.DB;
+  const row = await db.prepare('DELETE FROM login_tickets WHERE id = ? RETURNING user, expires').bind(tid).first();
+  if (!row || row.expires < Date.now()) return json({ error: '로그인 시간이 지났어요. 다시 해 주세요' }, 401);
+
+  const found = await db.prepare('SELECT code_enc FROM logins WHERE user = ?').bind(row.user).first('code_enc');
+  if (found) return json({ code: await decryptText(env, found), linked: false });
+
+  // 처음 로그인: 이 기기가 쓰던 연동 코드가 있으면 그걸 묶고, 없으면 새로 만든다
+  const mine = (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '').trim().toUpperCase();
+  const code = (await accountFromCode(mine)) ? mine : newSyncCode();
+  await db.prepare('INSERT OR IGNORE INTO logins (user, code_enc, created_at) VALUES (?, ?, ?)')
+    .bind(row.user, await encryptText(env, code), new Date().toISOString()).run();
+  // 같은 순간 다른 기기에서 먼저 묶었으면 그쪽을 따른다
+  const now = await db.prepare('SELECT code_enc FROM logins WHERE user = ?').bind(row.user).first('code_enc');
+  const bound = await decryptText(env, now);
+  return json({ code: bound, linked: bound === code });
 }
