@@ -1716,7 +1716,17 @@ window.startFresh = async () => {
 // ---------------------------------------------------------------- start
 window.go = go;
 state = load();
-if (!hasSaved()) save();
+if (!hasSaved()) {
+  if (sync.code) {
+    // 브라우저 기록 삭제 등으로 이 기기의 책장만 지워지고 연동 코드는 남은 경우:
+    // 예시 책을 보여 주지 않고, 서버에서 처음부터 다시 받는다.
+    // (그대로 두면 '이미 받은 것'으로 알고 아무것도 받지 않고, 잘못하면 서버의 책을 지우게 된다)
+    state = { version: 1, isSample: false, books: [], backgrounds: { ...DEFAULT_BG }, customBgs: {} };
+    sync = { ...sync, since: 0, meta: {}, error: '' };
+    localStorage.setItem(STORE_KEY, JSON.stringify(state));
+    saveSync();
+  } else save();
+}
 render();
 scheduleSync(300);
 scheduleShare(1500);
