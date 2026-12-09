@@ -358,7 +358,7 @@ function viewWelcome(app) {
     <div class="wl-hero">
       <div class="wl-art"><img src="img/welcome.webp" alt="" width="620" height="436" decoding="async"></div>
       <h1 class="wl-title">Project Book</h1>
-      <p class="wl-tag">여러 권을 함께 읽는 사람의 독서 기록</p>
+      <p class="wl-tag">책장을 넘기다 멈춘 순간을 적어 두는<br>나만의 작은 서재</p>
       <p class="wl-sub">읽는 중 · 남긴 생각 · 다 읽은 책</p>
     </div>
     <div class="wl-actions">

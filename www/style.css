@@ -464,7 +464,7 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 32px;
   text-align: center;
 }
 .wl-hero { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding-bottom: 28px; }
-.wl-art { position: relative; width: min(340px, 86vw, 52vh); }
+.wl-art { position: relative; width: min(340px, 86vw, 46vh); }
 .wl-art::before { /* 그림 뒤로 번지는 햇살 */
   content: ''; position: absolute; left: 50%; top: 46%; width: 92%; aspect-ratio: 1; transform: translate(-50%, -50%);
   border-radius: 50%; background: radial-gradient(circle, rgba(255, 244, 214, .95), rgba(251, 236, 205, .45) 55%, transparent 72%);
@@ -475,7 +475,7 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 32px;
   font-family: var(--hand); font-weight: 400; font-size: clamp(42px, 13vw, 60px); line-height: 1; letter-spacing: 1px;
   margin: 14px 0 0; white-space: nowrap; color: var(--ink);
 }
-.wl-tag { margin: 14px 0 0; font-size: 16px; color: var(--ink-soft); }
+.wl-tag { margin: 14px 0 0; font-size: 16px; line-height: 1.65; color: var(--ink-soft); }
 .wl-sub { margin: 8px 0 0; font-size: 13px; color: var(--ink-faint); letter-spacing: .5px; }
 .wl-actions { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 400px; margin: 0 auto; }
 .wl-btn {
@@ -500,4 +500,11 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 32px;
 @keyframes wl-up { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
   .wl-art::before, .wl-art img, .wl-title, .wl-tag, .wl-sub, .wl-actions { animation: none; }
+}
+@media (max-height: 600px) { /* 작은 폰: 한 화면에 들어오게 여백을 줄인다 */
+  .wl-hero { padding-bottom: 14px; }
+  .wl-title { margin-top: 8px; }
+  .wl-tag { margin-top: 10px; }
+  .wl-actions { gap: 10px; }
+  .wl-btn { padding: 14px; }
 }
