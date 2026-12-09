@@ -449,3 +449,6 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 32px;
 
 /* ---------- 친구에게 내 책장 보여주기 ---------- */
 .share-link { font-size: 13px; letter-spacing: 0; text-align: left; }
+/* 카카오 로그인 버튼 (카카오 노란색) */
+.btn.kakao { background: #fee500; color: rgba(0, 0, 0, .85); font-weight: 700; width: 100%; }
+.actions .btn.kakao { width: auto; }

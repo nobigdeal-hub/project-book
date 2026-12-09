@@ -324,7 +324,7 @@ function viewHome(_, app) {
         <div>지금 보이는 책들은 둘러보기용 <b>예시</b>예요.<br>마음껏 눌러보고, 직접 쓸 준비가 되면 지워 주세요.</div>
         <button class="btn small" onclick="startFresh()">예시 지우고 시작하기</button>
       </div>` : ''}
-    ${backupReminder()}
+    ${loginReminder() || backupReminder()}
     ${sec.html}
 
     <button class="fab" onclick="go('add')" aria-label="책 추가">+</button>
@@ -1084,12 +1084,29 @@ async function startSyncNew() {
   render();
 }
 // 다른 기기에서 만든 코드를 넣어서 합류
-async function joinSync(input) {
+// login: 카카오 로그인으로 받은 코드 (서버 책장이 비어 있어도 된다)
+async function joinSync(input, { login = false } = {}) {
   const code = cleanSyncCode(input);
   if (!code) return toast('코드를 다시 확인해 주세요 (PB-로 시작하는 20글자)');
+  const done = login ? '카카오로 로그인했어요. 이제 기록이 지워져도 다시 로그인하면 돌아와요' : '';
+  if (login && sync.code === code) { // 이 기기가 쓰던 코드를 카카오 계정에 묶었다
+    sync.login = 'kakao'; sync.error = ''; saveSync();
+    toast(done); scheduleSync(200);
+    return render();
+  }
   let first;
   try { first = await callSync(code, 0, []); } catch (e) { return toast(e.message); }
-  if (!first.rev) return toast('이 코드로 저장된 기록이 없어요. 코드를 다시 확인해 주세요');
+  if (!first.rev) {
+    if (!login) return toast('이 코드로 저장된 기록이 없어요. 코드를 다시 확인해 주세요');
+    // 처음 로그인했고 서버 책장이 비어 있다: 지금 이 기기의 책장을 올린다 (예시 책은 빼고)
+    if (state.isSample) state = { version: 1, isSample: false, books: [], backgrounds: state.backgrounds, customBgs: state.customBgs };
+    sync = { code, since: 0, meta: {}, login: 'kakao' };
+    localStorage.setItem(STORE_KEY, JSON.stringify(state));
+    trackChanges();
+    saveSync();
+    try { await runSync({ quiet: false }); toast(done); } catch (e) { /* */ }
+    return render();
+  }
   const mine = state.isSample ? 0 : state.books.length;
   let keepMine = false;
   if (mine) {
@@ -1100,7 +1117,7 @@ async function joinSync(input) {
     state = { version: 1, isSample: false, books: [], backgrounds: { ...DEFAULT_BG }, customBgs: {}, lastBackup: state.lastBackup };
   }
   state.isSample = false;
-  sync = { code, since: 0, meta: {} };
+  sync = { code, since: 0, meta: {}, login: login ? 'kakao' : '' };
   if (keepMine) {
     trackChanges();
     if (sync.meta['settings:main']) sync.meta['settings:main'] = { ...sync.meta['settings:main'], t: 1, d: 0 }; // 배경 설정은 연동된 쪽을 따른다
@@ -1109,10 +1126,72 @@ async function joinSync(input) {
   saveSync();
   try {
     await runSync({ quiet: false });
-    toast(`연동했어요! 책 ${state.books.length}권`);
+    toast(login ? `카카오로 로그인했어요! 책 ${state.books.length}권` : `연동했어요! 책 ${state.books.length}권`);
   } catch (e) { /* */ }
   render();
 }
+
+// ---------------------------------------------------------------- 카카오 로그인
+// 카카오 계정에 연동 코드를 묶어 두고, 다시 로그인하면 그 코드를 돌려받는다.
+// 크롬 기록이 지워지거나 폰을 바꿔도 로그인만 하면 책장이 돌아온다.
+let loginAvailable = false; // 서버에 카카오 로그인 준비가 됐는지
+const NUDGE_KEY = 'projectbook.loginNudge';
+function checkLoginAvailable() {
+  if (!SERVER) return;
+  fetch(SERVER + '/').then((r) => r.json()).then((d) => {
+    if (!!d.login === loginAvailable) return;
+    loginAvailable = !!d.login;
+    const path = location.hash.slice(1) || 'home';
+    if (path === 'home' || path === 'prefs') render();
+  }).catch(() => {});
+}
+window.loginKakao = () => {
+  const nonce = randomText('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789', 32);
+  try {
+    sessionStorage.setItem('pb.loginNonce', nonce);
+    sessionStorage.setItem('pb.loginBack', location.hash.slice(1) || 'home');
+  } catch (e) { /* */ }
+  location.href = `${SERVER}/auth/kakao/start?return=${encodeURIComponent(location.href.split('#')[0])}&nonce=${nonce}`;
+};
+// 카카오에서 돌아왔을 때 (#login-<표>.<nonce> 또는 #login-fail.<이유>)
+async function finishLogin(frag) {
+  const [ticket, why] = frag.split('.');
+  let nonce = '';
+  try { nonce = sessionStorage.getItem('pb.loginNonce') || ''; sessionStorage.removeItem('pb.loginNonce'); } catch (e) { /* */ }
+  if (ticket === 'fail') {
+    return toast(why === 'cancel' ? '로그인을 그만뒀어요' : why === 'notready' ? '카카오 로그인이 아직 준비되지 않았어요' : '카카오 로그인이 안 됐어요. 다시 해 주세요');
+  }
+  if (!nonce || nonce !== why) return toast('로그인을 다시 해 주세요');
+  let res;
+  try {
+    res = await fetch(SERVER + '/auth/claim', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(sync.code ? { Authorization: 'Bearer ' + sync.code } : {}) },
+      body: JSON.stringify({ ticket }),
+    });
+  } catch (e) { return toast('서버에 연결하지 못했어요. 인터넷을 확인해 주세요'); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.code) return toast(data.error || '카카오 로그인이 안 됐어요. 다시 해 주세요');
+  await joinSync(data.code, { login: true });
+}
+function kakaoButton(id = '', label = '카카오로 로그인') {
+  return `<button class="btn kakao" ${id ? `id="${id}"` : ''} onclick="loginKakao()">${label}</button>`;
+}
+// 홈: 로그인하지 않았으면 기록을 지키도록 살짝 권한다 (나중에를 누르면 2주 동안 안 보임)
+function loginReminder() {
+  if (!loginAvailable || sync.login || state.isSample || !state.books.length) return '';
+  let later = 0;
+  try { later = +localStorage.getItem(NUDGE_KEY) || 0; } catch (e) { /* */ }
+  if (Date.now() - later < 14 * 86400000) return '';
+  return `<div class="panel sample-note">
+    <div>지금 기록은 이 브라우저 안에만 있어요. <b>카카오로 로그인</b>해 두면 크롬 기록이 지워지거나 폰을 바꿔도 책장을 되살릴 수 있어요.</div>
+    <div class="actions" style="margin-top:0">${kakaoButton()}<button class="btn light" onclick="loginLater()">나중에</button></div>
+  </div>`;
+}
+window.loginLater = () => {
+  try { localStorage.setItem(NUDGE_KEY, String(Date.now())); } catch (e) { /* */ }
+  render();
+};
 function stopSync() {
   clearTimeout(syncTimer);
   sync = { code: '', since: 0, meta: {} };
@@ -1454,8 +1533,23 @@ function syncStatusText() {
     : sync.lastSync ? `마지막 연동: ${agoText(sync.lastSync)}` : '아직 연동 전이에요';
 }
 function syncPanelHTML() {
+  if (sync.login === 'kakao') {
+    return `<div class="section-title">카카오 로그인</div>
+      <div class="panel">
+        <div style="font-size:14px;margin-bottom:10px"><b>카카오 계정</b>에 책장이 저장되고 있어요. 크롬 기록이 지워지거나 폰을 바꿔도 카카오로 다시 로그인하면 돌아와요. PC에서도 카카오로 로그인하면 같은 책장이 보여요.</div>
+        <div class="hint" style="margin:0 0 12px" id="sync-status">${esc(syncStatusText())}</div>
+        <button class="btn" id="sync-now" style="width:100%">연동 새로고침</button>
+        <button class="btn light" id="sync-stop" style="width:100%;margin-top:12px">이 기기에서 로그아웃</button>
+        <div class="hint">로그아웃해도 이 기기의 책은 그대로 남고, 카카오 계정에 저장된 책장도 그대로예요.</div>
+      </div>`;
+  }
+  const login = loginAvailable ? `<div class="section-title">카카오 로그인</div>
+      <div class="panel">
+        <div style="font-size:14px;margin-bottom:12px">카카오로 로그인하면 책장이 <b>내 카카오 계정</b>에 저장돼요. 크롬 기록이 지워지거나 폰을 바꿔도 다시 로그인하면 돌아와요.${sync.code ? ' 지금 연동 중인 책장을 그대로 이어서 써요.' : ''}</div>
+        ${kakaoButton('', '카카오로 로그인')}
+      </div>` : '';
   if (!sync.code) {
-    return `<div class="section-title">PC·다른 기기와 연동</div>
+    return login + `<div class="section-title">PC·다른 기기와 연동</div>
       <div class="panel">
         <div style="font-size:14px;margin-bottom:12px">폰과 PC에서 <b>같은 책장</b>을 쓸 수 있어요. 한 기기에서 <b>연동 코드</b>를 만들고, 다른 기기에서 그 코드를 넣으면 돼요.</div>
         <button class="btn" id="sync-new" style="width:100%">연동 코드 만들기</button>
@@ -1466,7 +1560,7 @@ function syncPanelHTML() {
         </form>
       </div>`;
   }
-  return `<div class="section-title">PC·다른 기기와 연동</div>
+  return login + `<div class="section-title">PC·다른 기기와 연동</div>
     <div class="panel">
       <div style="font-size:14px;margin-bottom:10px">연동 중이에요. 다른 기기의 <b>설정 → PC·다른 기기와 연동</b>에서 아래 코드를 넣으면 같은 책장이 보여요.</div>
       <div class="sync-code" id="sync-code-show">${esc(sync.code)}</div>
@@ -1509,6 +1603,10 @@ function bindSyncPanel(paint) {
   };
   const stop = $('#sync-stop');
   if (stop) stop.onclick = async () => {
+    if (sync.login) {
+      if (!(await ask('이 기기에서 로그아웃할까요? 이 기기의 책은 그대로 남고, 앞으로 바뀌는 건 카카오 계정에 저장되지 않아요.', '로그아웃'))) return;
+      stopSync(); toast('로그아웃했어요'); return paint();
+    }
     if (!(await ask('이 기기의 연동을 끊을까요? 이 기기의 책은 그대로 남고, 앞으로 바뀌는 건 다른 기기와 주고받지 않아요.', '끊기'))) return;
     stopSync(); toast('연동을 끊었어요'); paint();
   };
@@ -1554,7 +1652,7 @@ function viewSettings(_, app) {
         <div style="font-size:14px;margin-bottom:12px">책과 기록, 배경 설정을 모두 지우고 처음 상태로 돌아가요.</div>
         <button class="btn danger" id="wipe" style="width:100%">모든 기록 지우기</button>
       </div>
-      <div class="hint" style="text-align:center">Project Book · v0.6</div>`;
+      <div class="hint" style="text-align:center">Project Book · v0.7</div>`;
 
     $('#tabs').onclick = (e) => {
       const v = e.target.closest('button')?.dataset.v;
@@ -1716,6 +1814,13 @@ window.startFresh = async () => {
 // ---------------------------------------------------------------- start
 window.go = go;
 state = load();
+// 카카오에서 돌아왔으면 주소에서 표를 바로 지우고 (기록에 남지 않게) 로그인을 마무리한다
+const loginBack = location.hash.match(/^#login-([\w.-]+)$/);
+if (loginBack) {
+  let to = 'home';
+  try { to = sessionStorage.getItem('pb.loginBack') || 'home'; } catch (e) { /* */ }
+  history.replaceState(null, '', '#' + (/^[\w-]+$/.test(to) && !to.startsWith('login') ? to : 'home'));
+}
 if (!hasSaved()) {
   if (sync.code) {
     // 브라우저 기록 삭제 등으로 이 기기의 책장만 지워지고 연동 코드는 남은 경우:
@@ -1728,7 +1833,8 @@ if (!hasSaved()) {
   } else save();
 }
 render();
-scheduleSync(300);
+if (loginBack) finishLogin(loginBack[1]); else scheduleSync(300);
+checkLoginAvailable();
 scheduleShare(1500);
 fillSampleCovers();
 
