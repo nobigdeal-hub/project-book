@@ -228,7 +228,8 @@ function render() {
     if (m) {
       app.innerHTML = '';
       app.className = 'app view-enter';
-      document.body.classList.remove('dark-room');
+      document.body.classList.remove('dark-room', 'welcome-room');
+      setThemeColor('#f6f5f3');
       void app.offsetWidth; // restart animation
       fn(m, app);
       window.scrollTo(0, 0);
@@ -238,6 +239,10 @@ function render() {
   go('home', true);
 }
 window.addEventListener('hashchange', render);
+function setThemeColor(c) { // 폰 맨 위 상태 표시줄 색
+  const m = document.querySelector('meta[name="theme-color"]');
+  if (m) m.content = c;
+}
 
 function topbar({ title, sub, backTo, right = '' }) {
   return `<header class="topbar">
@@ -312,6 +317,7 @@ function homeSections(books, { href = (b) => `#book-${b.id}`, shared = false } =
 }
 
 function viewHome(_, app) {
+  if (needWelcome()) return viewWelcome(app);
   setBackground('home');
   const sec = homeSections(state.books);
 
@@ -330,6 +336,91 @@ function viewHome(_, app) {
     <button class="fab" onclick="go('add')" aria-label="책 추가">+</button>
   `;
 }
+
+// ---------------------------------------------------------------- 처음 들어온 사람을 맞는 화면
+// 어두운 방, 펜던트 조명 아래 가름끈이 삐져나온 책 더미. 카카오로 시작하거나 예시로 둘러본다.
+const WELCOME_KEY = 'projectbook.welcomed';
+let loggingIn = false; // 카카오에서 막 돌아와 로그인을 마무리하는 중
+function needWelcome() {
+  if (loggingIn || !state.isSample || sync.code) return false;
+  try { return !localStorage.getItem(WELCOME_KEY); } catch (e) { return false; }
+}
+function markWelcomed() {
+  try { localStorage.setItem(WELCOME_KEY, '1'); } catch (e) { /* */ }
+}
+const KAKAO_ICON = '<svg class="kakao-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2C6.6 3.2 2.3 6.7 2.3 11c0 2.8 1.8 5.2 4.6 6.6l-1 3.7c-.1.4.3.7.6.5l4.4-2.9c.4 0 .7.1 1.1.1 5.4 0 9.7-3.5 9.7-7.9S17.4 3.2 12 3.2z"/></svg>';
+const WELCOME_SVG = `<svg class="wl-svg" viewBox="0 0 280 270" aria-hidden="true">
+  <defs>
+    <radialGradient id="wl-glow" cx="50%" cy="42%" r="55%">
+      <stop offset="0" stop-color="#ffd99a" stop-opacity=".42"/><stop offset=".55" stop-color="#ffc874" stop-opacity=".1"/><stop offset="1" stop-color="#ffc874" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="wl-cone" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffe2a8" stop-opacity=".26"/><stop offset="1" stop-color="#ffe2a8" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="wl-shade" x1="0" x2="1">
+      <stop offset="0" stop-color="#2f2a24"/><stop offset=".45" stop-color="#5d5443"/><stop offset="1" stop-color="#26211c"/>
+    </linearGradient>
+    <linearGradient id="wl-page" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#f6ecd9"/><stop offset="1" stop-color="#dcccb0"/></linearGradient>
+  </defs>
+  <g class="wl-light">
+    <ellipse cx="140" cy="150" rx="150" ry="125" fill="url(#wl-glow)"/>
+    <path d="M104 102 L176 102 L246 246 L34 246 Z" fill="url(#wl-cone)"/>
+  </g>
+  <g class="wl-lamp">
+    <line x1="140" y1="0" x2="140" y2="58" stroke="#3a2f25" stroke-width="2"/>
+    <rect x="135" y="54" width="10" height="10" rx="2" fill="#7a5f3e"/>
+    <path d="M140 62 C116 64 104 80 100 101 L180 101 C176 80 164 64 140 62 Z" fill="url(#wl-shade)"/>
+    <path d="M100 101 L180 101" stroke="#b59460" stroke-width="2"/>
+    <ellipse class="wl-bulb" cx="140" cy="103" rx="16" ry="6.5" fill="#fff1cf"/>
+  </g>
+  <ellipse cx="140" cy="249" rx="96" ry="8" fill="#000" opacity=".35"/>
+  <g class="wl-books">
+    <g class="wl-b1">
+      <rect x="62" y="220" width="156" height="26" rx="3" fill="#4b5a6c"/>
+      <rect x="62" y="220" width="156" height="4" rx="2" fill="#fff" opacity=".12"/>
+      <rect x="78" y="229" width="44" height="3" rx="1.5" fill="#d9c9a8" opacity=".7"/>
+      <path d="M200 244 v20 l3 -4 l3 4 v-20 z" fill="#b5483f"/>
+    </g>
+    <g class="wl-b2">
+      <rect x="76" y="198" width="134" height="22" rx="3" fill="#7d5450"/>
+      <rect x="76" y="198" width="134" height="4" rx="2" fill="#fff" opacity=".12"/>
+      <rect x="168" y="206" width="30" height="3" rx="1.5" fill="#ecd9c0" opacity=".7"/>
+      <path d="M88 218 v18 l3 -4 l3 4 v-18 z" fill="#c0564a"/>
+    </g>
+    <g class="wl-b3">
+      <rect x="70" y="179" width="138" height="19" rx="3" fill="#7f9a7c"/>
+      <rect x="70" y="179" width="138" height="3.5" rx="1.7" fill="#fff" opacity=".14"/>
+      <rect x="86" y="186" width="38" height="3" rx="1.5" fill="#f1ead8" opacity=".7"/>
+    </g>
+    <g class="wl-open">
+      <path d="M92 176 Q116 160 140 168 Q164 160 188 176 L188 180 Q164 166 140 174 Q116 166 92 180 Z" fill="url(#wl-page)"/>
+      <path d="M140 168 L140 174" stroke="#b9a684" stroke-width="1"/>
+      <path d="M102 171 Q118 163 133 167 M104 175 Q119 168 133 171 M147 167 Q162 163 178 171 M147 171 Q161 168 176 175" stroke="#a8977a" stroke-width=".8" fill="none" opacity=".7"/>
+      <path d="M152 172 v22 l3 -4 l3 4 v-22 z" fill="#b5483f"/>
+    </g>
+  </g>
+</svg>`;
+function viewWelcome(app) {
+  document.body.classList.add('welcome-room');
+  $('#bg').style.backgroundImage = ''; // 배경은 CSS 의 어두운 방
+  setThemeColor('#1d1712');
+  app.className = 'app welcome';
+  const canLogin = SERVER && loginAvailable !== false;
+  app.innerHTML = `
+    <div class="wl-hero">
+      <div class="wl-art">${WELCOME_SVG}</div>
+      <h1 class="wl-title">Project Book</h1>
+      <p class="wl-tag">여러 권을 함께 읽는 사람의 독서 기록</p>
+      <p class="wl-sub">읽는 중 · 남긴 생각 · 다 읽은 책</p>
+    </div>
+    <div class="wl-actions">
+      ${canLogin ? `<button class="btn kakao wl-btn" onclick="loginKakao()">${KAKAO_ICON}카카오로 시작하기</button>` : ''}
+      <button class="btn wl-btn wl-ghost" onclick="welcomeLook()">${canLogin ? '로그인 없이 둘러보기' : '시작하기'}</button>
+      <button class="wl-link" onclick="welcomeRestore()">연동 코드나 백업 파일로 불러오기</button>
+    </div>`;
+}
+window.welcomeLook = () => { markWelcomed(); render(); };
+window.welcomeRestore = () => { markWelcomed(); go('prefs'); };
 
 // 책이 있는데 한 달 넘게 백업하지 않았으면 홈에서 살짝 알려 준다
 function backupReminder() {
@@ -1134,12 +1225,12 @@ async function joinSync(input, { login = false } = {}) {
 // ---------------------------------------------------------------- 카카오 로그인
 // 카카오 계정에 연동 코드를 묶어 두고, 다시 로그인하면 그 코드를 돌려받는다.
 // 크롬 기록이 지워지거나 폰을 바꿔도 로그인만 하면 책장이 돌아온다.
-let loginAvailable = false; // 서버에 카카오 로그인 준비가 됐는지
+let loginAvailable = null; // 서버에 카카오 로그인 준비가 됐는지 (null: 아직 모름)
 const NUDGE_KEY = 'projectbook.loginNudge';
 function checkLoginAvailable() {
   if (!SERVER) return;
   fetch(SERVER + '/').then((r) => r.json()).then((d) => {
-    if (!!d.login === loginAvailable) return;
+    if (loginAvailable === !!d.login) return;
     loginAvailable = !!d.login;
     const path = location.hash.slice(1) || 'home';
     if (path === 'home' || path === 'prefs') render();
@@ -1820,6 +1911,7 @@ state = load();
 // 카카오에서 돌아왔으면 주소에서 표를 바로 지우고 (기록에 남지 않게) 로그인을 마무리한다
 const loginBack = location.hash.match(/^#login-([\w.-]+)$/);
 if (loginBack) {
+  loggingIn = true; // 로그인을 마칠 때까지 맞는 화면을 띄우지 않는다
   let to = 'home';
   try { to = sessionStorage.getItem('pb.loginBack') || 'home'; } catch (e) { /* */ }
   history.replaceState(null, '', '#' + (/^[\w-]+$/.test(to) && !to.startsWith('login') ? to : 'home'));
@@ -1836,7 +1928,12 @@ if (!hasSaved()) {
   } else save();
 }
 render();
-if (loginBack) finishLogin(loginBack[1]); else scheduleSync(300);
+if (loginBack) {
+  finishLogin(loginBack[1]).finally(() => {
+    loggingIn = false;
+    if ((location.hash.slice(1) || 'home') === 'home' && needWelcome()) render(); // 로그인을 그만뒀으면 맞는 화면으로
+  });
+} else scheduleSync(300);
 checkLoginAvailable();
 scheduleShare(1500);
 fillSampleCovers();
