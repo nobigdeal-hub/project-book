@@ -338,7 +338,7 @@ function viewHome(_, app) {
 }
 
 // ---------------------------------------------------------------- 처음 들어온 사람을 맞는 화면
-// 어두운 방, 펜던트 조명 아래 가름끈이 삐져나온 책 더미. 카카오로 시작하거나 예시로 둘러본다.
+// 안개 낀 아침, 햇살 아래 가름끈이 삐져나온 책 더미와 김이 오르는 컵. 카카오로 시작하거나 예시로 둘러본다.
 const WELCOME_KEY = 'projectbook.welcomed';
 let loggingIn = false; // 카카오에서 막 돌아와 로그인을 마무리하는 중
 function needWelcome() {
@@ -349,61 +349,52 @@ function markWelcomed() {
   try { localStorage.setItem(WELCOME_KEY, '1'); } catch (e) { /* */ }
 }
 const KAKAO_ICON = '<svg class="kakao-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2C6.6 3.2 2.3 6.7 2.3 11c0 2.8 1.8 5.2 4.6 6.6l-1 3.7c-.1.4.3.7.6.5l4.4-2.9c.4 0 .7.1 1.1.1 5.4 0 9.7-3.5 9.7-7.9S17.4 3.2 12 3.2z"/></svg>';
-const WELCOME_SVG = `<svg class="wl-svg" viewBox="0 0 280 270" aria-hidden="true">
+const WELCOME_SVG = `<svg class="wl-svg" viewBox="0 0 280 262" aria-hidden="true">
   <defs>
-    <radialGradient id="wl-glow" cx="50%" cy="42%" r="55%">
-      <stop offset="0" stop-color="#ffd99a" stop-opacity=".42"/><stop offset=".55" stop-color="#ffc874" stop-opacity=".1"/><stop offset="1" stop-color="#ffc874" stop-opacity="0"/>
+    <radialGradient id="wl-sun" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#fff6df"/><stop offset=".6" stop-color="#fbeed2" stop-opacity=".55"/><stop offset="1" stop-color="#f6e6c6" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="wl-cone" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffe2a8" stop-opacity=".26"/><stop offset="1" stop-color="#ffe2a8" stop-opacity="0"/>
-    </linearGradient>
-    <linearGradient id="wl-shade" x1="0" x2="1">
-      <stop offset="0" stop-color="#2f2a24"/><stop offset=".45" stop-color="#5d5443"/><stop offset="1" stop-color="#26211c"/>
-    </linearGradient>
-    <linearGradient id="wl-page" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#f6ecd9"/><stop offset="1" stop-color="#dcccb0"/></linearGradient>
+    <linearGradient id="wl-page" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fffaf0"/><stop offset="1" stop-color="#efe5d2"/></linearGradient>
+    <linearGradient id="wl-mug" x1="0" x2="1"><stop offset="0" stop-color="#f3eee6"/><stop offset=".6" stop-color="#ffffff"/><stop offset="1" stop-color="#e2dbcf"/></linearGradient>
   </defs>
-  <g class="wl-light">
-    <ellipse cx="140" cy="150" rx="150" ry="125" fill="url(#wl-glow)"/>
-    <path d="M104 102 L176 102 L246 246 L34 246 Z" fill="url(#wl-cone)"/>
-  </g>
-  <g class="wl-lamp">
-    <line x1="140" y1="0" x2="140" y2="58" stroke="#3a2f25" stroke-width="2"/>
-    <rect x="135" y="54" width="10" height="10" rx="2" fill="#7a5f3e"/>
-    <path d="M140 62 C116 64 104 80 100 101 L180 101 C176 80 164 64 140 62 Z" fill="url(#wl-shade)"/>
-    <path d="M100 101 L180 101" stroke="#b59460" stroke-width="2"/>
-    <ellipse class="wl-bulb" cx="140" cy="103" rx="16" ry="6.5" fill="#fff1cf"/>
-  </g>
-  <ellipse cx="140" cy="249" rx="96" ry="8" fill="#000" opacity=".35"/>
-  <g class="wl-books">
+  <circle class="wl-sunlight" cx="140" cy="128" r="122" fill="url(#wl-sun)"/>
+  <ellipse cx="140" cy="250" rx="112" ry="7" fill="#6b5a45" opacity=".14"/>
+  <g class="wl-books" transform="translate(-16 0)">
     <g class="wl-b1">
-      <rect x="62" y="220" width="156" height="26" rx="3" fill="#4b5a6c"/>
-      <rect x="62" y="220" width="156" height="4" rx="2" fill="#fff" opacity=".12"/>
-      <rect x="78" y="229" width="44" height="3" rx="1.5" fill="#d9c9a8" opacity=".7"/>
-      <path d="M200 244 v20 l3 -4 l3 4 v-20 z" fill="#b5483f"/>
+      <rect x="62" y="220" width="156" height="26" rx="3" fill="#5f6f82"/>
+      <rect x="62" y="220" width="156" height="4" rx="2" fill="#fff" opacity=".18"/>
+      <rect x="78" y="229" width="44" height="3" rx="1.5" fill="#e8dcc4" opacity=".8"/>
+      <path d="M200 244 v18 l3 -4 l3 4 v-18 z" fill="#c0564a"/>
     </g>
     <g class="wl-b2">
-      <rect x="76" y="198" width="134" height="22" rx="3" fill="#7d5450"/>
-      <rect x="76" y="198" width="134" height="4" rx="2" fill="#fff" opacity=".12"/>
-      <rect x="168" y="206" width="30" height="3" rx="1.5" fill="#ecd9c0" opacity=".7"/>
+      <rect x="76" y="198" width="134" height="22" rx="3" fill="#b98580"/>
+      <rect x="76" y="198" width="134" height="4" rx="2" fill="#fff" opacity=".2"/>
+      <rect x="168" y="206" width="30" height="3" rx="1.5" fill="#fbefe2" opacity=".85"/>
       <path d="M88 218 v18 l3 -4 l3 4 v-18 z" fill="#c0564a"/>
     </g>
     <g class="wl-b3">
-      <rect x="70" y="179" width="138" height="19" rx="3" fill="#7f9a7c"/>
-      <rect x="70" y="179" width="138" height="3.5" rx="1.7" fill="#fff" opacity=".14"/>
-      <rect x="86" y="186" width="38" height="3" rx="1.5" fill="#f1ead8" opacity=".7"/>
+      <rect x="70" y="179" width="138" height="19" rx="3" fill="#8fa88b"/>
+      <rect x="70" y="179" width="138" height="3.5" rx="1.7" fill="#fff" opacity=".22"/>
+      <rect x="86" y="186" width="38" height="3" rx="1.5" fill="#f6f1e4" opacity=".85"/>
     </g>
     <g class="wl-open">
-      <path d="M92 176 Q116 160 140 168 Q164 160 188 176 L188 180 Q164 166 140 174 Q116 166 92 180 Z" fill="url(#wl-page)"/>
-      <path d="M140 168 L140 174" stroke="#b9a684" stroke-width="1"/>
-      <path d="M102 171 Q118 163 133 167 M104 175 Q119 168 133 171 M147 167 Q162 163 178 171 M147 171 Q161 168 176 175" stroke="#a8977a" stroke-width=".8" fill="none" opacity=".7"/>
-      <path d="M152 172 v22 l3 -4 l3 4 v-22 z" fill="#b5483f"/>
+      <path d="M92 176 Q116 160 140 168 Q164 160 188 176 L188 180 Q164 166 140 174 Q116 166 92 180 Z" fill="url(#wl-page)" stroke="#d6c8ad" stroke-width=".8"/>
+      <path d="M140 168 L140 174" stroke="#c9b894" stroke-width="1"/>
+      <path d="M102 171 Q118 163 133 167 M104 175 Q119 168 133 171 M147 167 Q162 163 178 171 M147 171 Q161 168 176 175" stroke="#b7a98e" stroke-width=".8" fill="none" opacity=".8"/>
+      <path d="M152 172 v22 l3 -4 l3 4 v-22 z" fill="#c0564a"/>
     </g>
+  </g>
+  <g class="wl-cup">
+    <path class="wl-steam s1" d="M220 204 q-6 -8 0 -16 q6 -8 0 -16" stroke="#b9ae9c" stroke-width="2" fill="none" stroke-linecap="round"/>
+    <path class="wl-steam s2" d="M232 206 q-6 -8 0 -16 q6 -8 0 -16" stroke="#b9ae9c" stroke-width="2" fill="none" stroke-linecap="round"/>
+    <path d="M210 212 h34 v26 q0 9 -9 9 h-16 q-9 0 -9 -9 z" fill="url(#wl-mug)" stroke="#bdb2a0" stroke-width="1.2"/>
+    <path d="M244 218 q11 0 11 9 q0 9 -11 9" fill="none" stroke="#bdb2a0" stroke-width="3"/>
+    <ellipse cx="227" cy="212.5" rx="16" ry="2.6" fill="#8a6a4c" opacity=".75"/>
   </g>
 </svg>`;
 function viewWelcome(app) {
   document.body.classList.add('welcome-room');
-  $('#bg').style.backgroundImage = ''; // 배경은 CSS 의 어두운 방
-  setThemeColor('#1d1712');
+  setBackground('home'); // 홈과 같은 배경 (처음엔 안개) 위에 햇살을 덮는다
   app.className = 'app welcome';
   const canLogin = SERVER && loginAvailable !== false;
   app.innerHTML = `
