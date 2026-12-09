@@ -338,7 +338,7 @@ function viewHome(_, app) {
 }
 
 // ---------------------------------------------------------------- 처음 들어온 사람을 맞는 화면
-// 안개 낀 아침, 햇살 아래 가름끈이 삐져나온 책 더미와 김이 오르는 컵. 카카오로 시작하거나 예시로 둘러본다.
+// 안개 낀 아침 햇살 아래 책 더미·화분·안경·커피 그림 (img/welcome.webp). 카카오로 시작하거나 예시로 둘러본다.
 const WELCOME_KEY = 'projectbook.welcomed';
 let loggingIn = false; // 카카오에서 막 돌아와 로그인을 마무리하는 중
 function needWelcome() {
@@ -349,49 +349,6 @@ function markWelcomed() {
   try { localStorage.setItem(WELCOME_KEY, '1'); } catch (e) { /* */ }
 }
 const KAKAO_ICON = '<svg class="kakao-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2C6.6 3.2 2.3 6.7 2.3 11c0 2.8 1.8 5.2 4.6 6.6l-1 3.7c-.1.4.3.7.6.5l4.4-2.9c.4 0 .7.1 1.1.1 5.4 0 9.7-3.5 9.7-7.9S17.4 3.2 12 3.2z"/></svg>';
-const WELCOME_SVG = `<svg class="wl-svg" viewBox="0 0 280 262" aria-hidden="true">
-  <defs>
-    <radialGradient id="wl-sun" cx="50%" cy="50%" r="50%">
-      <stop offset="0" stop-color="#fff6df"/><stop offset=".6" stop-color="#fbeed2" stop-opacity=".55"/><stop offset="1" stop-color="#f6e6c6" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="wl-page" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fffaf0"/><stop offset="1" stop-color="#efe5d2"/></linearGradient>
-    <linearGradient id="wl-mug" x1="0" x2="1"><stop offset="0" stop-color="#f3eee6"/><stop offset=".6" stop-color="#ffffff"/><stop offset="1" stop-color="#e2dbcf"/></linearGradient>
-  </defs>
-  <circle class="wl-sunlight" cx="140" cy="128" r="122" fill="url(#wl-sun)"/>
-  <ellipse cx="140" cy="250" rx="112" ry="7" fill="#6b5a45" opacity=".14"/>
-  <g class="wl-books" transform="translate(-16 0)">
-    <g class="wl-b1">
-      <rect x="62" y="220" width="156" height="26" rx="3" fill="#5f6f82"/>
-      <rect x="62" y="220" width="156" height="4" rx="2" fill="#fff" opacity=".18"/>
-      <rect x="78" y="229" width="44" height="3" rx="1.5" fill="#e8dcc4" opacity=".8"/>
-      <path d="M200 244 v18 l3 -4 l3 4 v-18 z" fill="#c0564a"/>
-    </g>
-    <g class="wl-b2">
-      <rect x="76" y="198" width="134" height="22" rx="3" fill="#b98580"/>
-      <rect x="76" y="198" width="134" height="4" rx="2" fill="#fff" opacity=".2"/>
-      <rect x="168" y="206" width="30" height="3" rx="1.5" fill="#fbefe2" opacity=".85"/>
-      <path d="M88 218 v18 l3 -4 l3 4 v-18 z" fill="#c0564a"/>
-    </g>
-    <g class="wl-b3">
-      <rect x="70" y="179" width="138" height="19" rx="3" fill="#8fa88b"/>
-      <rect x="70" y="179" width="138" height="3.5" rx="1.7" fill="#fff" opacity=".22"/>
-      <rect x="86" y="186" width="38" height="3" rx="1.5" fill="#f6f1e4" opacity=".85"/>
-    </g>
-    <g class="wl-open">
-      <path d="M92 176 Q116 160 140 168 Q164 160 188 176 L188 180 Q164 166 140 174 Q116 166 92 180 Z" fill="url(#wl-page)" stroke="#d6c8ad" stroke-width=".8"/>
-      <path d="M140 168 L140 174" stroke="#c9b894" stroke-width="1"/>
-      <path d="M102 171 Q118 163 133 167 M104 175 Q119 168 133 171 M147 167 Q162 163 178 171 M147 171 Q161 168 176 175" stroke="#b7a98e" stroke-width=".8" fill="none" opacity=".8"/>
-      <path d="M152 172 v22 l3 -4 l3 4 v-22 z" fill="#c0564a"/>
-    </g>
-  </g>
-  <g class="wl-cup">
-    <path class="wl-steam s1" d="M220 204 q-6 -8 0 -16 q6 -8 0 -16" stroke="#b9ae9c" stroke-width="2" fill="none" stroke-linecap="round"/>
-    <path class="wl-steam s2" d="M232 206 q-6 -8 0 -16 q6 -8 0 -16" stroke="#b9ae9c" stroke-width="2" fill="none" stroke-linecap="round"/>
-    <path d="M210 212 h34 v26 q0 9 -9 9 h-16 q-9 0 -9 -9 z" fill="url(#wl-mug)" stroke="#bdb2a0" stroke-width="1.2"/>
-    <path d="M244 218 q11 0 11 9 q0 9 -11 9" fill="none" stroke="#bdb2a0" stroke-width="3"/>
-    <ellipse cx="227" cy="212.5" rx="16" ry="2.6" fill="#8a6a4c" opacity=".75"/>
-  </g>
-</svg>`;
 function viewWelcome(app) {
   document.body.classList.add('welcome-room');
   setBackground('home'); // 홈과 같은 배경 (처음엔 안개) 위에 햇살을 덮는다
@@ -399,7 +356,7 @@ function viewWelcome(app) {
   const canLogin = SERVER && loginAvailable !== false;
   app.innerHTML = `
     <div class="wl-hero">
-      <div class="wl-art">${WELCOME_SVG}</div>
+      <div class="wl-art"><img src="img/welcome.webp" alt="" width="620" height="436" decoding="async"></div>
       <h1 class="wl-title">Project Book</h1>
       <p class="wl-tag">여러 권을 함께 읽는 사람의 독서 기록</p>
       <p class="wl-sub">읽는 중 · 남긴 생각 · 다 읽은 책</p>
