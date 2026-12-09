@@ -1767,6 +1767,8 @@ function sampleData() {
     b({ title: '사피엔스', author: '유발 하라리', status: 'reading', startDate: daysAgo(160), tint: COVER_TINTS[3], coverStyle: 'band', memos: [
         { id: 'm4', date: daysAgo(70), page: '210', text: '농업혁명은 역사상 최대의 사기였다 — 동의하기 어렵지만 계속 생각난다.' },
       ] }),
+    // 읽는 중인 책은 마지막으로 손댄 날 순서로 보인다: 사피엔스(70일 전) 다음 네 번째
+    b({ title: '영업은 처음이지', author: '민경호', status: 'reading', startDate: daysAgo(80), tint: COVER_TINTS[6], coverStyle: 'band' }),
     b({ title: '모순', author: '양귀자', status: 'done', startDate: daysAgo(70), endDate: daysAgo(40), tint: COVER_TINTS[4], coverStyle: 'label',
       memos: [{ id: 'm5', date: daysAgo(55), page: '80', text: '인생은 탐구하면서 살아가는 것. 안진진이라는 이름이 좋다.' }],
       review: { rating: 5, date: daysAgo(39), text: '행복과 불행이 한 몸이라는 걸 이렇게 담담하게 보여주는 소설이라니.\n다 읽고 나서 한동안 내 주변 사람들을 다르게 보게 됐다. 몇 년 뒤에 다시 읽고 싶다.' } }),
@@ -1791,7 +1793,8 @@ async function fillSampleCovers() {
   await Promise.all(todo.map(async (b) => {
     try {
       const items = (await searchBooks(`${b.title} ${b.author}`)).filter((it) => /^https:\/\//.test(it.thumb));
-      const it = items.find((x) => norm(x.title).startsWith(norm(b.title))) || items[0];
+      // 제목이 맞는 책만 쓴다 (검색에 없는 책에 엉뚱한 표지가 붙지 않게)
+      const it = items.find((x) => norm(x.title).startsWith(norm(b.title)));
       if (!it) return;
       const cover = await coverFromUrl(it.thumb);
       if (cover && state.isSample && state.books.includes(b)) { b.cover = cover; changed = true; }
