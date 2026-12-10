@@ -214,21 +214,28 @@ const routes = [
 function go(path, replace = false) {
   if (replace) location.replace('#' + path); else location.hash = path;
 }
+let moves = 0; // 앱 안에서 화면을 옮긴 횟수 (다시 그리기는 세지 않는다)
 function back(fallback = 'home') {
   // 앱 안에서 이동해 왔다면 이전 화면으로, 아니면 지정한 화면으로
-  if (render.count > 1) history.back();
+  if (moves > 0) history.back();
   else go(fallback, true);
 }
 function render() {
-  render.count = (render.count || 0) + 1;
   const path = decodeURIComponent(location.hash.slice(1)) || 'home';
+  // 입구가 떠 있는 동안 뒤에서 오는 새로 그리기(연동·로그인 확인 등)는 입구를 지우지 않는다
+  if (entranceShowing) {
+    if (path === 'home') return;
+    entranceShowing = false;
+  }
   const app = $('#app');
   for (const [re, fn] of routes) {
     const m = path.match(re);
     if (m) {
       app.innerHTML = '';
+      app.onclick = null;
       app.className = 'app view-enter';
-      document.body.classList.remove('dark-room');
+      document.body.classList.remove('dark-room', 'welcome-room');
+      setThemeColor('#f6f5f3');
       void app.offsetWidth; // restart animation
       fn(m, app);
       window.scrollTo(0, 0);
@@ -237,7 +244,11 @@ function render() {
   }
   go('home', true);
 }
-window.addEventListener('hashchange', render);
+window.addEventListener('hashchange', () => { moves++; render(); });
+function setThemeColor(c) { // 폰 맨 위 상태 표시줄 색
+  const m = document.querySelector('meta[name="theme-color"]');
+  if (m) m.content = c;
+}
 
 function topbar({ title, sub, backTo, right = '' }) {
   return `<header class="topbar">
@@ -312,6 +323,8 @@ function homeSections(books, { href = (b) => `#book-${b.id}`, shared = false } =
 }
 
 function viewHome(_, app) {
+  if (needWelcome()) { entranceDue = false; return viewWelcome(app); }
+  if (entranceDue) { entranceDue = false; return viewEntrance(app); }
   setBackground('home');
   const sec = homeSections(state.books);
 
@@ -330,6 +343,68 @@ function viewHome(_, app) {
     <button class="fab" onclick="go('add')" aria-label="책 추가">+</button>
   `;
 }
+
+// ---------------------------------------------------------------- 입구 (앱을 열 때마다 거쳐 가는 화면)
+// 안개 낀 아침 햇살 아래 책 더미·화분·안경·커피 그림 (img/welcome.webp).
+// 처음 온 사람: 카카오로 시작하거나 예시로 둘러보기를 고를 때까지 기다린다.
+// 이미 쓰는 사람: 내 책장 숫자를 보여 주고 3초쯤 뒤 (누르면 바로) 홈으로 들어간다.
+// 앱을 새로 열 때 홈으로 들어오는 경우에만 (새로고침·화면 이동·로그인에서 돌아올 때·공유 링크는 빼고).
+const WELCOME_KEY = 'projectbook.welcomed';
+let loggingIn = false; // 카카오에서 막 돌아와 로그인을 마무리하는 중
+let entranceDue = false; // 이번에 앱을 열고 아직 입구를 지나지 않았다
+let entranceShowing = false; // 입구가 지금 화면에 떠 있다
+function needWelcome() {
+  if (loggingIn || !state.isSample || sync.code) return false;
+  try { return !localStorage.getItem(WELCOME_KEY); } catch (e) { return false; }
+}
+function markWelcomed() {
+  try { localStorage.setItem(WELCOME_KEY, '1'); } catch (e) { /* */ }
+}
+const KAKAO_ICON = '<svg class="kakao-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2C6.6 3.2 2.3 6.7 2.3 11c0 2.8 1.8 5.2 4.6 6.6l-1 3.7c-.1.4.3.7.6.5l4.4-2.9c.4 0 .7.1 1.1.1 5.4 0 9.7-3.5 9.7-7.9S17.4 3.2 12 3.2z"/></svg>';
+function entranceHero(sub) {
+  document.body.classList.add('welcome-room');
+  setBackground('home'); // 홈과 같은 배경 (처음엔 안개) 위에 햇살을 덮는다
+  return `
+    <div class="wl-hero">
+      <div class="wl-art"><img src="img/welcome.webp" alt="" width="620" height="436" decoding="async"></div>
+      <h1 class="wl-title">Project Book</h1>
+      <p class="wl-tag">책장을 넘기다 멈춘 순간을 적어 두는<br>나만의 작은 서재</p>
+      <p class="wl-sub">${sub}</p>
+    </div>`;
+}
+function viewWelcome(app) {
+  app.className = 'app welcome';
+  const canLogin = SERVER && loginAvailable !== false;
+  app.innerHTML = `${entranceHero('읽는 중 · 남긴 생각 · 다 읽은 책')}
+    <div class="wl-actions">
+      ${canLogin ? `<button class="btn kakao wl-btn" onclick="loginKakao()">${KAKAO_ICON}카카오로 시작하기</button>` : ''}
+      <button class="btn wl-btn wl-ghost" onclick="welcomeLook()">${canLogin ? '로그인 없이 둘러보기' : '시작하기'}</button>
+      <button class="wl-link" onclick="welcomeRestore()">연동 코드나 백업 파일로 불러오기</button>
+    </div>`;
+}
+function viewEntrance(app) {
+  app.className = 'app welcome entrance';
+  const count = (st) => state.books.filter((b) => b.status === st).length;
+  const memos = state.books.reduce((n, b) => n + (b.memos?.length || 0), 0);
+  const quick = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const wait = quick ? 1200 : 3200;
+  app.innerHTML = `${entranceHero(`읽는 중 ${count('reading')}권 · 남긴 생각 ${memos}개 · 다 읽은 책 ${count('done')}권`)}
+    <div class="wl-enter"><div class="wl-bar"><i style="animation-duration:${wait}ms"></i></div>
+      <div class="wl-hint">화면을 누르면 바로 들어가요</div></div>`;
+  entranceShowing = true;
+  let gone = false;
+  const enter = () => {
+    if (gone) return;
+    gone = true; clearTimeout(timer); app.onclick = null;
+    if (!entranceShowing || !app.classList.contains('entrance')) return; // 그새 다른 화면으로 갔다
+    app.classList.add('wl-leave');
+    setTimeout(() => { entranceShowing = false; render(); }, quick ? 0 : 380);
+  };
+  const timer = setTimeout(enter, wait);
+  app.onclick = enter;
+}
+window.welcomeLook = () => { markWelcomed(); render(); };
+window.welcomeRestore = () => { markWelcomed(); go('prefs'); };
 
 // 책이 있는데 한 달 넘게 백업하지 않았으면 홈에서 살짝 알려 준다
 function backupReminder() {
@@ -1134,12 +1209,12 @@ async function joinSync(input, { login = false } = {}) {
 // ---------------------------------------------------------------- 카카오 로그인
 // 카카오 계정에 연동 코드를 묶어 두고, 다시 로그인하면 그 코드를 돌려받는다.
 // 크롬 기록이 지워지거나 폰을 바꿔도 로그인만 하면 책장이 돌아온다.
-let loginAvailable = false; // 서버에 카카오 로그인 준비가 됐는지
+let loginAvailable = null; // 서버에 카카오 로그인 준비가 됐는지 (null: 아직 모름)
 const NUDGE_KEY = 'projectbook.loginNudge';
 function checkLoginAvailable() {
   if (!SERVER) return;
   fetch(SERVER + '/').then((r) => r.json()).then((d) => {
-    if (!!d.login === loginAvailable) return;
+    if (loginAvailable === !!d.login) return;
     loginAvailable = !!d.login;
     const path = location.hash.slice(1) || 'home';
     if (path === 'home' || path === 'prefs') render();
@@ -1820,10 +1895,16 @@ state = load();
 // 카카오에서 돌아왔으면 주소에서 표를 바로 지우고 (기록에 남지 않게) 로그인을 마무리한다
 const loginBack = location.hash.match(/^#login-([\w.-]+)$/);
 if (loginBack) {
+  loggingIn = true; // 로그인을 마칠 때까지 맞는 화면을 띄우지 않는다
   let to = 'home';
   try { to = sessionStorage.getItem('pb.loginBack') || 'home'; } catch (e) { /* */ }
   history.replaceState(null, '', '#' + (/^[\w-]+$/.test(to) && !to.startsWith('login') ? to : 'home'));
 }
+// 앱을 새로 열었고 홈으로 들어오는 길이면 입구를 거쳐 간다 (같은 탭에서 새로고침하면 다시 안 보임)
+try {
+  entranceDue = !sessionStorage.getItem('pb.entered') && !loginBack && /^(#(home)?)?$/.test(location.hash);
+  sessionStorage.setItem('pb.entered', '1');
+} catch (e) { /* */ }
 if (!hasSaved()) {
   if (sync.code) {
     // 브라우저 기록 삭제 등으로 이 기기의 책장만 지워지고 연동 코드는 남은 경우:
@@ -1836,7 +1917,12 @@ if (!hasSaved()) {
   } else save();
 }
 render();
-if (loginBack) finishLogin(loginBack[1]); else scheduleSync(300);
+if (loginBack) {
+  finishLogin(loginBack[1]).finally(() => {
+    loggingIn = false;
+    if ((location.hash.slice(1) || 'home') === 'home' && needWelcome()) render(); // 로그인을 그만뒀으면 맞는 화면으로
+  });
+} else scheduleSync(300);
 checkLoginAvailable();
 scheduleShare(1500);
 fillSampleCovers();

@@ -452,3 +452,69 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 32px;
 /* 카카오 로그인 버튼 (카카오 노란색) */
 .btn.kakao { background: #fee500; color: rgba(0, 0, 0, .85); font-weight: 700; width: 100%; }
 .actions .btn.kakao { width: auto; }
+
+/* ---------- 처음 들어온 사람을 맞는 화면 ---------- */
+.welcome-room #bg::after {
+  content: ''; position: absolute; inset: 0;
+  background: radial-gradient(ellipse 85% 55% at 50% 26%, rgba(255, 250, 238, .92), rgba(250, 247, 241, .6) 60%, rgba(246, 245, 243, .35));
+}
+.app.welcome {
+  display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh;
+  padding: calc(env(safe-area-inset-top) + 12px) 24px calc(env(safe-area-inset-bottom) + 28px);
+  text-align: center;
+}
+.wl-hero { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding-bottom: 28px; }
+.wl-art { position: relative; width: min(340px, 86vw, 46vh); }
+.wl-art::before { /* 그림 뒤로 번지는 햇살 */
+  content: ''; position: absolute; left: 50%; top: 46%; width: 92%; aspect-ratio: 1; transform: translate(-50%, -50%);
+  border-radius: 50%; background: radial-gradient(circle, rgba(255, 244, 214, .95), rgba(251, 236, 205, .45) 55%, transparent 72%);
+  animation: wl-sun 1.4s ease .1s both;
+}
+.wl-art img { position: relative; display: block; width: 100%; height: auto; animation: wl-drop .9s cubic-bezier(.2, .8, .3, 1.1) .35s both, wl-float 6s ease-in-out 1.6s infinite; }
+.wl-title {
+  font-family: var(--hand); font-weight: 400; font-size: clamp(42px, 13vw, 60px); line-height: 1; letter-spacing: 1px;
+  margin: 14px 0 0; white-space: nowrap; color: var(--ink);
+}
+.wl-tag { margin: 14px 0 0; font-size: 16px; line-height: 1.65; color: var(--ink-soft); }
+.wl-sub { margin: 8px 0 0; font-size: 13px; color: var(--ink-faint); letter-spacing: .5px; }
+.wl-actions { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 400px; margin: 0 auto; }
+.wl-btn {
+  width: 100%; padding: 16px; border-radius: 14px; font-size: 16.5px;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+}
+.wl-btn.kakao { box-shadow: 0 6px 18px rgba(170, 140, 30, .18); }
+.kakao-icon { width: 20px; height: 20px; fill: #191600; flex: none; }
+.wl-ghost { background: rgba(255, 255, 255, .7); color: var(--ink); border: 1px solid rgba(59, 53, 48, .22); box-shadow: none; }
+.wl-link {
+  border: none; background: none; color: var(--ink-soft); font-size: 13px; padding: 6px;
+  text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(107, 97, 88, .4);
+}
+
+/* 햇살이 번지고, 그림이 내려앉아 천천히 떠 있고, 글과 버튼이 올라온다 */
+.wl-title, .wl-tag, .wl-sub { animation: wl-up .8s ease both; }
+.wl-title { animation-delay: .9s; } .wl-tag { animation-delay: 1.05s; } .wl-sub { animation-delay: 1.2s; }
+.wl-actions { animation: wl-up .8s ease 1.3s both; }
+@keyframes wl-sun { from { opacity: 0; transform: translate(-50%, -50%) scale(.85); } to { opacity: 1; transform: translate(-50%, -50%); } }
+@keyframes wl-drop { from { opacity: 0; transform: translateY(-18px); } to { opacity: 1; transform: none; } }
+@keyframes wl-float { 0%, 100% { transform: none; } 50% { transform: translateY(-4px); } }
+@keyframes wl-up { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .wl-art::before, .wl-art img, .wl-title, .wl-tag, .wl-sub, .wl-actions { animation: none; }
+}
+@media (max-height: 600px) { /* 작은 폰: 한 화면에 들어오게 여백을 줄인다 */
+  .wl-hero { padding-bottom: 14px; }
+  .wl-title { margin-top: 8px; }
+  .wl-tag { margin-top: 10px; }
+  .wl-actions { gap: 10px; }
+  .wl-btn { padding: 14px; }
+}
+/* 이미 쓰는 사람의 입구: 내 책장 숫자, 차오르는 가는 선, 누르면 바로 */
+.entrance { cursor: pointer; }
+.entrance .wl-sub { color: var(--ink-soft); }
+.wl-enter { display: flex; flex-direction: column; align-items: center; gap: 12px; padding-bottom: 8px; animation: wl-up .8s ease 1.3s both; }
+.wl-bar { width: 120px; height: 2px; border-radius: 2px; background: rgba(59, 53, 48, .12); overflow: hidden; }
+.wl-bar i { display: block; height: 100%; width: 100%; background: var(--accent); transform-origin: left; animation: wl-fill linear both; }
+.wl-hint { font-size: 12.5px; color: var(--ink-faint); }
+.wl-leave { opacity: 0; transition: opacity .38s ease; }
+@keyframes wl-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) { .wl-enter { animation: none; } }
