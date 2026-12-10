@@ -508,3 +508,13 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 32px;
   .wl-actions { gap: 10px; }
   .wl-btn { padding: 14px; }
 }
+/* 이미 쓰는 사람의 입구: 내 책장 숫자, 차오르는 가는 선, 누르면 바로 */
+.entrance { cursor: pointer; }
+.entrance .wl-sub { color: var(--ink-soft); }
+.wl-enter { display: flex; flex-direction: column; align-items: center; gap: 12px; padding-bottom: 8px; animation: wl-up .8s ease 1.3s both; }
+.wl-bar { width: 120px; height: 2px; border-radius: 2px; background: rgba(59, 53, 48, .12); overflow: hidden; }
+.wl-bar i { display: block; height: 100%; width: 100%; background: var(--accent); transform-origin: left; animation: wl-fill linear both; }
+.wl-hint { font-size: 12.5px; color: var(--ink-faint); }
+.wl-leave { opacity: 0; transition: opacity .38s ease; }
+@keyframes wl-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) { .wl-enter { animation: none; } }
