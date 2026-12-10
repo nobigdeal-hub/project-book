@@ -386,23 +386,17 @@ function viewEntrance(app) {
   app.className = 'app welcome entrance';
   const count = (st) => state.books.filter((b) => b.status === st).length;
   const memos = state.books.reduce((n, b) => n + (b.memos?.length || 0), 0);
-  const quick = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const wait = quick ? 1200 : 3200;
   app.innerHTML = `${entranceHero(`읽는 중 ${count('reading')}권 · 남긴 생각 ${memos}개 · 다 읽은 책 ${count('done')}권`)}
-    <div class="wl-enter"><div class="wl-bar"><i style="animation-duration:${wait}ms"></i></div>
-      <div class="wl-hint">화면을 누르면 바로 들어가요</div></div>`;
+    <div class="wl-actions"><button class="btn wl-btn wl-enter-btn" onclick="enterShelf()">들어가기</button></div>`;
   entranceShowing = true;
-  let gone = false;
-  const enter = () => {
-    if (gone) return;
-    gone = true; clearTimeout(timer); app.onclick = null;
-    if (!entranceShowing || !app.classList.contains('entrance')) return; // 그새 다른 화면으로 갔다
-    app.classList.add('wl-leave');
-    setTimeout(() => { entranceShowing = false; render(); }, quick ? 0 : 380);
-  };
-  const timer = setTimeout(enter, wait);
-  app.onclick = enter;
 }
+window.enterShelf = () => {
+  const app = document.getElementById('app');
+  if (!entranceShowing || !app.classList.contains('entrance') || app.classList.contains('wl-leave')) return;
+  app.classList.add('wl-leave');
+  const quick = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  setTimeout(() => { entranceShowing = false; render(); }, quick ? 0 : 380);
+};
 window.welcomeLook = () => { markWelcomed(); render(); };
 window.welcomeRestore = () => { markWelcomed(); go('prefs'); };
 
