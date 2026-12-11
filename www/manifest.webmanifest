@@ -1,6 +1,6 @@
 {
-  "name": "Project Book",
-  "short_name": "Project Book",
+  "name": "나만의 서재",
+  "short_name": "나만의 서재",
   "description": "여러 책을 함께 읽는 사람을 위한 독서 기록",
   "lang": "ko",
   "start_url": "./",

@@ -475,7 +475,7 @@ select.input { appearance: none; -webkit-appearance: none; padding-right: 32px;
   font-family: var(--hand); font-weight: 400; font-size: clamp(42px, 13vw, 60px); line-height: 1; letter-spacing: 1px;
   margin: 14px 0 0; white-space: nowrap; color: var(--ink);
 }
-.wl-tag { margin: 14px 0 0; font-size: 16px; line-height: 1.65; color: var(--ink-soft); }
+.wl-tag { margin: 14px 0 0; font-size: clamp(13.5px, 4.3vw, 16px); word-break: keep-all; line-height: 1.65; color: var(--ink-soft); }
 .wl-sub { margin: 8px 0 0; font-size: 13px; color: var(--ink-faint); letter-spacing: .5px; }
 .wl-actions { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 400px; margin: 0 auto; }
 .wl-btn {
