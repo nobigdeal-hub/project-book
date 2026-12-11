@@ -329,7 +329,7 @@ function viewHome(_, app) {
   const sec = homeSections(state.books);
 
   app.innerHTML = `
-    ${topbar({ title: 'Project Book', sub: `읽는 중 ${sec.reading}권 · 올해 완독 ${sec.doneThisYear}권`,
+    ${topbar({ title: '나만의 서재', sub: `읽는 중 ${sec.reading}권 · 올해 완독 ${sec.doneThisYear}권`,
       right: `<div class="top-actions"><button class="icon-btn" onclick="go('shelf')" aria-label="내 책장">${ICONS.shelf}</button>
         <button class="icon-btn" onclick="go('prefs')" aria-label="설정">${ICONS.gear}</button></div>` })}
 
@@ -367,8 +367,8 @@ function entranceHero(sub) {
   return `
     <div class="wl-hero">
       <div class="wl-art"><img src="img/welcome.webp" alt="" width="620" height="436" decoding="async"></div>
-      <h1 class="wl-title">Project Book</h1>
-      <p class="wl-tag">책장을 넘기다 멈춘 순간을 적어 두는<br>나만의 작은 서재</p>
+      <h1 class="wl-title">나만의 서재</h1>
+      <p class="wl-tag">책장을 넘기다 멈춘 순간을 적어 두는 서재<br>나만의 순간을 적어두다</p>
       <p class="wl-sub">${sub}</p>
     </div>`;
 }
@@ -1721,7 +1721,7 @@ function viewSettings(_, app) {
         <div style="font-size:14px;margin-bottom:12px">책과 기록, 배경 설정을 모두 지우고 처음 상태로 돌아가요.</div>
         <button class="btn danger" id="wipe" style="width:100%">모든 기록 지우기</button>
       </div>
-      <div class="hint" style="text-align:center">Project Book · v0.7</div>`;
+      <div class="hint" style="text-align:center">나만의 서재 · v0.8</div>`;
 
     $('#tabs').onclick = (e) => {
       const v = e.target.closest('button')?.dataset.v;
@@ -1791,7 +1791,7 @@ window.exportBackup = async () => {
   };
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try {
-      await navigator.share({ files: [file], title: 'Project Book 백업' });
+      await navigator.share({ files: [file], title: '나만의 서재 백업' });
       done(); toast('백업을 보냈어요');
       return;
     } catch (err) {
